@@ -16,7 +16,10 @@ PortAudio captures microphone samples and plays audio through the selected outpu
 
 Each listener will keep a separate decoder and jitter buffer for each remote speaker. The jitter buffer holds packets briefly so that minor variations in arrival time don’t interrupt playback. When a packet misses its playback deadline, the decoder can fill in the gap and the other speakers can keep playing. The client mixes the decoded voices into one stream for the listener’s headphones.
 
-![Planned LAN group call. P1 and P2 send voice through the host, and P3 decodes and mixes the two streams.](docs/stack-lan-group-call.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/stack-lan-group-call-dark.png">
+  <img src="docs/stack-lan-group-call.png" alt="Planned LAN group call. P1 and P2 send voice through the host, and P3 decodes and mixes the two streams.">
+</picture>
 
 ### Current status
 
