@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 4.3)
+project(Stack_RTC)
+
+set(CMAKE_CXX_STANDARD 26)
+
+add_library(Opus::Opus STATIC IMPORTED GLOBAL)
+add_library(PortAudio::PortAudio STATIC IMPORTED GLOBAL)
+
+set_target_properties(Opus::Opus PROPERTIES
+        IMPORTED_LOCATION
+        "${CMAKE_SOURCE_DIR}/third_party/opus/lib/libopus.a"
+
+        INTERFACE_INCLUDE_DIRECTORIES
+        "${CMAKE_SOURCE_DIR}/third_party/opus/include"
+)
+
+set_target_properties(PortAudio::PortAudio PROPERTIES
+        IMPORTED_LOCATION
+        "${CMAKE_SOURCE_DIR}/third_party/portaudio/lib/libportaudio.a"
+
+        INTERFACE_INCLUDE_DIRECTORIES
+        "${CMAKE_SOURCE_DIR}/third_party/portaudio/include"
+)
+
+add_executable(Stack_RTC
+        src/main.cpp
+        src/audio/audio_device.cpp
+        include/audio/audio_device.h
+        include/utils/logger.hpp
+)
+
+target_include_directories(Stack_RTC
+        PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(PortAudio::PortAudio INTERFACE winmm ole32 uuid)
+target_link_libraries(Stack_RTC PRIVATE Opus::Opus PortAudio::PortAudio)

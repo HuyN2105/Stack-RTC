@@ -1,0 +1,20 @@
+# Local dependency sources and build experiments
+/external_files/
+
+# Out-of-source CMake builds
+/build/
+/build-*/
+/cmake-build-*/
+
+# In-source CMake artifacts
+/CMakeCache.txt
+/CMakeFiles/
+/CMakeUserPresets.json
+/build.ninja
+/cmake_install.cmake
+/compile_commands.json
+/.ninja_deps
+/.ninja_log
+
+# Local IDE files
+/.idea/
