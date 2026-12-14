@@ -11,8 +11,8 @@
 #include <cstring>
 
 namespace {
-    constexpr int channels = 2;
-    constexpr unsigned int SAMPLE_RATE = 48000;
+    constexpr auto channels = AudioDevice::channels;
+    constexpr auto SAMPLE_RATE = AudioDevice::sampleRate;
     constexpr unsigned int FRAMES_PER_BUFFER = 256;
 
     int loopbackCallBack(const void* input, void* output,
@@ -24,13 +24,56 @@ namespace {
         const auto *in = static_cast<const float *>(input);
         auto *out = static_cast<float *>(output);
 
-        const unsigned sample_count = frameCount * 2;
+        const unsigned sample_count = frameCount * channels;
 
         if (in) {
             std::copy_n(in, sample_count, out);
         } else {
             std::fill_n(out, sample_count, 0.0f);
         }
+
+        return paContinue;
+    }
+
+    int recordCallBack(const void* input, void* output,
+                       unsigned long frameCount, // framesPerBuffer
+                       const PaStreamCallbackTimeInfo* timeInfo,
+                       PaStreamCallbackFlags statusFlags,
+                       void* buffer) {
+        const auto* in = static_cast<const float *>(input);
+        auto* out = static_cast<float *>(output);
+
+        auto& recording = *static_cast<RecordBuffer*>(buffer);
+        const auto sampleCount = static_cast<std::size_t>(frameCount) * channels;
+        const auto samplesToWrite = std::min(sampleCount, recording.capacity - recording.bufferSize);
+        auto* destination = recording.recordBuffer + recording.bufferSize;
+
+        if (in) {
+            std::copy_n(in, sampleCount, out);
+            std::copy_n(in, samplesToWrite, destination);
+        } else {
+            std::fill_n(out, sampleCount, 0.0f);
+            std::fill_n(destination, samplesToWrite, 0.0f);
+        }
+
+        recording.bufferSize += samplesToWrite;
+
+        return paContinue;
+    }
+
+    int recordPlaybackCallBack(const void* input, void* output,
+                       unsigned long frameCount, // framesPerBuffer
+                       const PaStreamCallbackTimeInfo* timeInfo,
+                       PaStreamCallbackFlags statusFlags,
+                       void* buffer) {
+        auto* out = static_cast<float *>(output);
+
+        auto& recording = *static_cast<RecordBuffer*>(buffer);
+        const auto sampleCount = static_cast<std::size_t>(frameCount) * channels;
+        const auto samplesToRead = std::min(sampleCount, recording.bufferSize - recording.playbackIndex);
+        std::copy_n(recording.recordBuffer + recording.playbackIndex, samplesToRead, out);
+        std::fill_n(out + samplesToRead, sampleCount - samplesToRead, 0.0f);
+        recording.playbackIndex += samplesToRead;
 
         return paContinue;
     }
@@ -50,48 +93,17 @@ PaError AudioDevice::openLoopback(const PaDeviceIndex inputDevice, const PaDevic
     PaStreamParameters outputDeviceParameters;
 
     memset(&inputDeviceParameters, 0, sizeof(inputDeviceParameters));
-    inputDeviceParameters.channelCount = 2;
+    inputDeviceParameters.channelCount = channels;
     inputDeviceParameters.device = inputDevice;
     inputDeviceParameters.sampleFormat = paFloat32;
     inputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(inputDevice)->defaultLowInputLatency;
     inputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
 
     memset(&outputDeviceParameters, 0, sizeof(outputDeviceParameters));
-    outputDeviceParameters.channelCount = 2;
+    outputDeviceParameters.channelCount = channels;
     outputDeviceParameters.device = outputDevice;
     outputDeviceParameters.sampleFormat = paFloat32;
     outputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(outputDevice)->defaultLowOutputLatency;
-    outputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
-
-    return Pa_OpenStream(&stream_,
-                &inputDeviceParameters,
-                &outputDeviceParameters,
-                SAMPLE_RATE,
-                FRAMES_PER_BUFFER,
-                paNoFlag,
-                loopbackCallBack,
-                nullptr);
-}
-
-PaError AudioDevice::openLoopback(const PaDeviceIndex deviceIndex) {
-    if (Pa_GetDeviceInfo(deviceIndex) == nullptr)
-        return paInvalidDevice;
-
-    PaStreamParameters inputDeviceParameters;
-    PaStreamParameters outputDeviceParameters;
-
-    memset(&inputDeviceParameters, 0, sizeof(inputDeviceParameters));
-    inputDeviceParameters.channelCount = 2;
-    inputDeviceParameters.device = deviceIndex;
-    inputDeviceParameters.sampleFormat = paFloat32;
-    inputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(deviceIndex)->defaultLowInputLatency;
-    inputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
-
-    memset(&outputDeviceParameters, 0, sizeof(outputDeviceParameters));
-    outputDeviceParameters.channelCount = 2;
-    outputDeviceParameters.device = deviceIndex;
-    outputDeviceParameters.sampleFormat = paFloat32;
-    outputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(deviceIndex)->defaultLowOutputLatency;
     outputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
 
     return Pa_OpenStream(&stream_,
@@ -111,3 +123,90 @@ PaError AudioDevice::start() const {
 PaError AudioDevice::stop() const {
     return stream_ ? Pa_StopStream(stream_) : paBadStreamPtr;
 }
+
+PaError AudioDevice::openRecord(const PaDeviceIndex inputDevice, const PaDeviceIndex outputDevice, RecordBuffer *buffer) {
+    if (!buffer || !buffer->recordBuffer || buffer->capacity == 0 || buffer->capacity % channels != 0)
+        return paBadBufferPtr;
+
+    if (stream_) {
+        if (!Pa_IsStreamStopped(stream_)) {
+            Pa_StopStream(stream_);
+        }
+        Pa_CloseStream(stream_);
+        stream_ = nullptr;
+    }
+    if (Pa_GetDeviceInfo(inputDevice) == nullptr || Pa_GetDeviceInfo(outputDevice) == nullptr)
+        return paInvalidDevice;
+
+    buffer->bufferSize = 0;
+    buffer->playbackIndex = 0;
+
+    PaStreamParameters inputDeviceParameters;
+    PaStreamParameters outputDeviceParameters;
+
+    memset(&inputDeviceParameters, 0, sizeof(inputDeviceParameters));
+    inputDeviceParameters.channelCount = channels;
+    inputDeviceParameters.device = inputDevice;
+    inputDeviceParameters.sampleFormat = paFloat32;
+    inputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(inputDevice)->defaultLowInputLatency;
+    inputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
+
+    memset(&outputDeviceParameters, 0, sizeof(outputDeviceParameters));
+    outputDeviceParameters.channelCount = channels;
+    outputDeviceParameters.device = outputDevice;
+    outputDeviceParameters.sampleFormat = paFloat32;
+    outputDeviceParameters.suggestedLatency = Pa_GetDeviceInfo(outputDevice)->defaultLowOutputLatency;
+    outputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
+
+    return Pa_OpenStream(&stream_,
+                &inputDeviceParameters,
+                &outputDeviceParameters,
+                SAMPLE_RATE,
+                FRAMES_PER_BUFFER,
+                paNoFlag,
+                recordCallBack,
+                buffer);
+}
+
+PaError AudioDevice::startRecord() const {
+    return stream_ ? Pa_StartStream(stream_) : paBadStreamPtr;
+}
+
+PaError AudioDevice::stopRecord() const {
+    return stop();
+}
+
+PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *buffer) {
+    if (!buffer || !buffer->recordBuffer || buffer->bufferSize > buffer->capacity || buffer->bufferSize % channels != 0)
+        return paBadBufferPtr;
+
+    const auto* outputDeviceInfo = Pa_GetDeviceInfo(outputDevice);
+    if (!outputDeviceInfo)
+        return paInvalidDevice;
+
+    if (stream_) {
+        if (!Pa_IsStreamStopped(stream_)) {
+            Pa_StopStream(stream_);
+        }
+        Pa_CloseStream(stream_);
+        stream_ = nullptr;
+    }
+
+    buffer->playbackIndex = 0;
+    PaStreamParameters outputDeviceParameters = {};
+
+    outputDeviceParameters.channelCount = channels;
+    outputDeviceParameters.device = outputDevice;
+    outputDeviceParameters.sampleFormat = paFloat32;
+    outputDeviceParameters.suggestedLatency = outputDeviceInfo->defaultLowOutputLatency;
+    outputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
+
+    return Pa_OpenStream(&stream_,
+                nullptr,
+                &outputDeviceParameters,
+                SAMPLE_RATE,
+                FRAMES_PER_BUFFER,
+                paNoFlag,
+                recordPlaybackCallBack,
+                buffer);
+};
