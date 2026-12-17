@@ -215,7 +215,7 @@ PaError AudioDevice::stereoToMono(const RecordBuffer *stereoBuffer, RecordBuffer
 
     monoBuffer->bufferSize = stereoBuffer->bufferSize;
 
-    for (int i = 0; i < stereoBuffer->bufferSize; ++i) {
+    for (int i = 0; i < stereoBuffer->bufferSize; i+=2) {
         float mono = (stereoData[i] + stereoData[i + 1]) / 2.0f;
         monoData[i] = mono;
         monoData[i + 1] = mono;
