@@ -23,7 +23,7 @@ Each listener will keep a separate decoder and jitter buffer for each remote spe
 
 ### Current status
 
-The C++ prototype captures microphone audio and plays it back locally with PortAudio. I’m using this loopback test to learn how audio callbacks, channel layouts, and device buffering affect playback. Opus is linked into the project, and the next milestone is to encode and decode a recording locally. Networking and group calls are planned.
+The C++ prototype records stereo microphone audio with PortAudio, encodes and decodes it through Opus in 20 ms blocks, and plays the decoded recording locally. The next milestone is to get three clients exchanging test messages through a UDP room host.
 
 ## Repository layout
 
@@ -36,10 +36,13 @@ The `build/` directory and the dependency source trees under `external_files/` a
 
 ## Roadmap
 
-1. **Local audio and Opus.** Record PCM from a headset, encode and decode it through Opus, and compare the result with the original playback. Measure delay and check for audio dropouts.
-2. **LAN rooms and live voice.** Build a console host and clients, then implement joining, leaving, and forwarding voice packets over UDP. Verify that a call keeps playing when a packet arrives late or goes missing.
-3. **Group calling and café testing.** Give each speaker independent playback state and mix voices on each listener’s PC. Test with three people, including two speaking at once. Try headset selection and push-to-talk during a game at the café.
-4. **Browser version.** Let friends open an invite link, pick a display name, and join a group call using WebRTC. Start with small rooms, then measure how many calls the service can handle and add limits on room creation and join attempts before opening it up more widely.
+![Stack roadmap. Local stereo audio is done. The UDP room prototype is next, followed by recorded and live LAN voice, a three-person call, café testing, a WebRTC browser version, and a public beta.](docs/stack-roadmap.png)
+
+- **UDP room test.** Run the host and three clients on one PC. When P1 sends a numbered message, P2 and P3 should receive it once and P1 should receive no copy. Repeat with each client as the sender.
+- **Recorded voice test.** Send one Opus packet every 20 ms. Start on the same PC, then move the receiver to a second PC on the LAN. Check the received sequence numbers and compare playback with the local Opus test.
+- **Live group test.** Have P1 and P2 speak at the same time while P3 listens. Drop or delay a packet from one speaker and check that the other voice keeps playing. Add join and leave handling so clients can discard playback state for someone who leaves.
+- **Café trial.** Check whether the café PCs can reach the host. Test headset selection and push-to-talk, then measure delay and listen for dropouts during a game.
+- **Browser beta.** Start with small invite-only rooms. Use the measured bandwidth and concurrent room capacity to set limits on room creation and joins before a wider release.
 
 ## License
 
