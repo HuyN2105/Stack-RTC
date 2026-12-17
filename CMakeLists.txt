@@ -45,4 +45,4 @@ target_include_directories(Stack_RTC
 )
 
 target_link_libraries(PortAudio::PortAudio INTERFACE winmm ole32 uuid)
-target_link_libraries(Stack_RTC PRIVATE Opus::Opus PortAudio::PortAudio)
+target_link_libraries(Stack_RTC PRIVATE Opus::Opus PortAudio::PortAudio ws2_32)
