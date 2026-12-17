@@ -1,27 +1,32 @@
-#include <cmath>
-#include <iostream>
-#include <cstring>
+#include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <vector>
 
 #include <opus/opus.h>
 #include <portaudio/portaudio.h>
 #include <utils/logger.hpp>
-#include <audio/audio_device.h>
 
-#define SAMPLE_RATE 48'000
-#define FRAMES_PER_BUFFER 240
-
-using std::cout, std::endl;
+#include "audio/audio_device.h"
+#include "audio/audio_codec.h"
 
 static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     if (Pa_GetDeviceInfo(input) == nullptr || Pa_GetDeviceInfo(output) == nullptr)
         return paInvalidDevice;
 
     constexpr auto durationSeconds = 10;
-    std::vector<float> samples(durationSeconds * AudioDevice::sampleRate * AudioDevice::channels);
+    constexpr auto sampleRate = AudioDevice::sampleRate;
+    constexpr auto channels = AudioDevice::channels;
+    constexpr int opusFrames = sampleRate * 20 / 1000;
+    constexpr std::size_t blockSamples = opusFrames * channels;
+
+    std::vector<float> samples(durationSeconds * sampleRate * channels);
+    std::vector<float> decodedSamples;
     RecordBuffer recordBuffer{samples.data(), samples.size()};
+    RecordBuffer playbackBuffer;
+
     AudioDevice device;
+    AudioCodec codec;
 
     if (const PaError err = device.openRecord(input, output, &recordBuffer); err != paNoError)
         return err;
@@ -36,12 +41,43 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
 
     logger::info("Recorded ", recordBuffer.bufferSize, " samples.");
 
-    RecordBuffer monoBuffer{samples.data(), samples.size(), recordBuffer.bufferSize, 0};
-    if (const PaError err = AudioDevice::stereoToMono(&recordBuffer, &monoBuffer); err != paNoError) {
-        return err;
+    if (recordBuffer.bufferSize < blockSamples) {
+        logger::error("Recording is shorter than one Opus frame.");
+        return paBufferTooSmall;
     }
 
-    if (const PaError err = device.playRecord(output, &monoBuffer); err != paNoError) {
+    if (!codec.createEncoder(sampleRate, channels, OPUS_APPLICATION_VOIP) ||
+        !codec.createDecoder(sampleRate, channels)) {
+        logger::error("Could not initialize the Opus codec.");
+        return paInternalError;
+    }
+
+    std::array<unsigned char, 4000> packet;
+    std::array<float, blockSamples> decodedBlock;
+    decodedSamples.reserve(recordBuffer.bufferSize);
+
+    // Process complete 20 ms blocks directly from the interleaved recording.
+    for (std::size_t offset = 0; offset + blockSamples <= recordBuffer.bufferSize; offset += blockSamples) {
+        const int packetBytes = codec.encode(samples.data() + offset, opusFrames,
+                                             packet.data(), static_cast<int>(packet.size()));
+        if (packetBytes < 0) {
+            logger::error("Opus encode failed: ", opus_strerror(packetBytes));
+            return paInternalError;
+        }
+
+        const int decodedFrames = codec.decode(packet.data(), packetBytes, decodedBlock.data(), opusFrames);
+        if (decodedFrames < 0) {
+            logger::error("Opus decode failed: ", opus_strerror(decodedFrames));
+            return paInternalError;
+        }
+
+        decodedSamples.insert(decodedSamples.end(), decodedBlock.begin(),
+                              decodedBlock.begin() + decodedFrames * channels);
+    }
+
+    logger::info("Decoded ", decodedSamples.size(), " samples for playback.");
+    playbackBuffer = {decodedSamples.data(), decodedSamples.size(), decodedSamples.size()};
+    if (const PaError err = device.playRecord(output, &playbackBuffer); err != paNoError) {
         return err;
     }
 

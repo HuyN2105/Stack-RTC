@@ -25,7 +25,9 @@ set_target_properties(PortAudio::PortAudio PROPERTIES
 add_executable(Stack_RTC
         src/main.cpp
         src/audio/audio_device.cpp
+        src/audio/audio_codec.cpp
         include/audio/audio_device.h
+        include/audio/audio_codec.h
         include/utils/logger.hpp
 )
 

@@ -7,6 +7,7 @@
 
 #ifndef APPLICATION
 #define APPLICATION OPUS_APPLICATION_VOIP
+#include <cstddef>
 #endif
 
 #include <opus/opus.h>
@@ -26,9 +27,11 @@ public:
     [[nodiscard]] int encode(const float *input, int frameSize, unsigned char *output, int maxOutputBytes) const;
     [[nodiscard]] int decode(const unsigned char* input, int inputBytes, float* output, int frameSize) const;
 
+    static float bufferTrim(const float *bigBuffer, int framesPerBuffer, std::size_t bufferSize, int channels, long trimStart, int trimLengthMs);
+
 private:
-    OpusEncoder* encoder_;
-    OpusDecoder* decoder_;
+    OpusEncoder* encoder_ = nullptr;
+    OpusDecoder* decoder_ = nullptr;
 };
 
 #endif //STACK_RTC_AUDIO_CODEC_H

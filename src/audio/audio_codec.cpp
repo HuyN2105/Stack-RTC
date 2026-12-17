@@ -4,6 +4,9 @@
 
 #include "audio/audio_codec.h"
 
+#include <algorithm>
+#include <cstdint>
+
 #include "audio/audio_device.h"
 
 namespace {
@@ -60,4 +63,23 @@ int AudioCodec::decode(const unsigned char *input, int inputBytes, float *output
     }
 
     return opus_decode_float(decoder_, input, inputBytes, output, frameSize, 0);
+}
+
+float AudioCodec::bufferTrim(const float* bigBuffer, int framesPerBuffer, size_t bufferSize, int channels, long trimStart, int trimLengthMs) {
+
+    // 1000 / SAMPLE_RATE = milliseconds per sample
+    // milliseconds per sample * framesPerBuffer = milliseconds per small buffer
+    // trimLengthMs / milliseconds per small buffer = number of small buffers to trim
+
+    const auto trimFrames = (trimLengthMs * SAMPLE_RATE) / 1000;
+    const auto trimSamples = trimFrames * channels;
+
+    const long trimEnd = std::min(trimStart + trimSamples, static_cast<long>(bufferSize));
+    auto* trimBuffer = new float[trimSamples];
+    for (int i = trimStart; i < trimEnd; i++) {
+        trimBuffer[i - trimStart] = bigBuffer[i];
+    }
+    const float result = *trimBuffer;
+    delete[] trimBuffer;
+    return result;
 }
