@@ -18,3 +18,6 @@
 
 # Local IDE files
 /.idea/
+
+/src/udp_room_example.cpp
+/src/udp_room_example.exe
