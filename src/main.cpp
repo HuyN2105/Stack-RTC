@@ -9,27 +9,10 @@
 #include <utils/logger.hpp>
 #include <audio/audio_device.h>
 
-constexpr int SAMPLE_RATE = 48000;
-constexpr int FRAMES_PER_BUFFER = 256;
+#define SAMPLE_RATE 48'000
+#define FRAMES_PER_BUFFER 240
 
 using std::cout, std::endl;
-
-static PaError runLoopback(PaDeviceIndex input, PaDeviceIndex output) {
-    if (Pa_GetDeviceInfo(input) == nullptr || Pa_GetDeviceInfo(output) == nullptr)
-        return paInvalidDevice;
-
-    AudioDevice device;
-
-    if (const PaError err = device.openLoopback(input, output); err != paNoError)
-        return err;
-
-    if (const PaError err = device.start(); err != paNoError)
-        return err;
-
-    Pa_Sleep(10 * 1000);
-
-    return device.stop();
-}
 
 static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     if (Pa_GetDeviceInfo(input) == nullptr || Pa_GetDeviceInfo(output) == nullptr)
