@@ -12,8 +12,6 @@
 
 namespace {
     constexpr auto channels = AudioDevice::channels;
-    constexpr auto SAMPLE_RATE = AudioDevice::sampleRate;
-    constexpr unsigned int FRAMES_PER_BUFFER = 256;
 
     int loopbackCallBack(const void* input, void* output,
                         unsigned long frameCount, // framesPerBuffer

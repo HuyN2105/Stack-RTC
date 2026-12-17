@@ -5,6 +5,14 @@
 #ifndef STACK_RTC_AUDIO_DEVICE_H
 #define STACK_RTC_AUDIO_DEVICE_H
 
+#ifndef SAMPLE_RATE
+#define SAMPLE_RATE 48'000
+#endif
+
+#ifndef FRAMES_PER_BUFFER
+#define FRAMES_PER_BUFFER 240 // @ 48kHz will be 5ms for each buffer | 200 buffer/sec
+#endif
+
 #include <cstddef>
 #include <portaudio/portaudio.h>
 
@@ -18,7 +26,7 @@ struct RecordBuffer {
 class AudioDevice {
     public:
 
-    static constexpr unsigned int sampleRate = 48'000;
+    static constexpr unsigned int sampleRate = SAMPLE_RATE;
     static constexpr unsigned int channels = 2;
 
     AudioDevice() = default;
