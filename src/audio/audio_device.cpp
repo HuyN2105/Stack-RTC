@@ -208,3 +208,18 @@ PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *
                 recordPlaybackCallBack,
                 buffer);
 };
+
+PaError AudioDevice::stereoToMono(const RecordBuffer *stereoBuffer, RecordBuffer *monoBuffer) {
+    const auto* stereoData = static_cast<float *>(stereoBuffer->recordBuffer);
+    auto* monoData = static_cast<float *>(monoBuffer->recordBuffer);
+
+    monoBuffer->bufferSize = stereoBuffer->bufferSize;
+
+    for (int i = 0; i < stereoBuffer->bufferSize; ++i) {
+        float mono = (stereoData[i] + stereoData[i + 1]) / 2.0f;
+        monoData[i] = mono;
+        monoData[i + 1] = mono;
+    }
+
+    return paNoError;
+}

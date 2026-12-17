@@ -39,11 +39,16 @@ class AudioDevice {
     [[nodiscard]] PaError start() const;
     [[nodiscard]] PaError stop() const;
 
-    // PaError record(const char* filename, int durationSeconds);
     PaError openRecord(PaDeviceIndex inputDevice, PaDeviceIndex outputDevice, RecordBuffer* buffer);
     [[nodiscard]] PaError startRecord() const;
     [[nodiscard]] PaError stopRecord() const;
     PaError playRecord(PaDeviceIndex outputDevice, RecordBuffer* buffer);
+
+    static PaError stereoToMono(const RecordBuffer* stereoBuffer, RecordBuffer* monoBuffer);
+
+    // PaError openStream(PaDeviceIndex inputDevice, PaDeviceIndex outputDevice, PaStreamCallback* callback, void* userData);
+    // [[nodiscard]] PaError startStream() const;
+    // [[nodiscard]] PaError stopStream() const;
 
 private:
     PaStream* stream_ = nullptr;

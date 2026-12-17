@@ -36,7 +36,12 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
 
     logger::info("Recorded ", recordBuffer.bufferSize, " samples.");
 
-    if (const PaError err = device.playRecord(output, &recordBuffer); err != paNoError) {
+    RecordBuffer monoBuffer{samples.data(), samples.size(), recordBuffer.bufferSize, 0};
+    if (const PaError err = AudioDevice::stereoToMono(&recordBuffer, &monoBuffer); err != paNoError) {
+        return err;
+    }
+
+    if (const PaError err = device.playRecord(output, &monoBuffer); err != paNoError) {
         return err;
     }
 
