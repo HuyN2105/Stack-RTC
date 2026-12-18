@@ -10,6 +10,7 @@
 #define STACK_UDP_SOCKET_ERROR (-1)
 #define STACK_UDP_BIND_ERROR (-2)
 #define STACK_UDP_WINSOCK_ERROR (-3)
+#define STACK_UDP_BUFFER_ERROR (-4)
 
 #define STACK_WINSOCK_ERROR WSAGetLastError()
 
@@ -21,11 +22,14 @@
 #define STACK_UDP_MAX_BUFFER_SIZE 1024
 #endif
 
+#include <net/packet.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <string>
 #include <vector>
 #include <thread>
+#include <iostream>
+#include <string_view>
 
 class RoomClient {
 public:
@@ -37,7 +41,7 @@ public:
     // std::vector<sockaddr_in> searchForHosts(int timeoutMs = 5000);
     int connectToHost(const std::string& hostAddress, int port = STACK_ROOM_PORT);
     int disconnect();
-    int sendMessage(const std::string& message);
+    int sendBuffer(std::span<const std::uint8_t> bytes) const;
 
 private:
     char * clientName = nullptr;

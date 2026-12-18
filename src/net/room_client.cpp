@@ -4,11 +4,24 @@
 
 #include "net/room_client.h"
 
-#include <iostream>
-#include <string_view>
-
 RoomClient::~RoomClient() {
     disconnect();
+}
+
+int RoomClient::disconnect() {
+    if (UDPSocket == INVALID_SOCKET) {
+        return STACK_UDP_SUCCESS;
+    }
+
+    if (receiverThread_.joinable()) {
+        receiverThread_.request_stop();
+        receiverThread_.join();
+    }
+
+    closesocket(UDPSocket);
+    UDPSocket = INVALID_SOCKET;
+    WSACleanup();
+    return STACK_UDP_SUCCESS;
 }
 
 int RoomClient::init() {
@@ -45,7 +58,7 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port) {
 
     if (connect(UDPSocket, reinterpret_cast<const sockaddr*>(&serverAddress),
         sizeof(serverAddress)) == SOCKET_ERROR ||
-        send(UDPSocket, "JOIN", 4, 0) == SOCKET_ERROR)
+        sendBuffer(stack::net::makeJoin()))
     {
         disconnect();
         return STACK_UDP_SOCKET_ERROR;
@@ -57,22 +70,6 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port) {
         }
     });
 
-    return STACK_UDP_SUCCESS;
-}
-
-int RoomClient::disconnect() {
-    if (UDPSocket == INVALID_SOCKET) {
-        return STACK_UDP_SUCCESS;
-    }
-
-    if (receiverThread_.joinable()) {
-        receiverThread_.request_stop();
-        receiverThread_.join();
-    }
-
-    closesocket(UDPSocket);
-    UDPSocket = INVALID_SOCKET;
-    WSACleanup();
     return STACK_UDP_SUCCESS;
 }
 
@@ -101,4 +98,18 @@ int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
     }
 
     return STACK_UDP_SUCCESS;
+}
+
+int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
+    if (UDPSocket == INVALID_SOCKET ||
+        bytes.empty() ||
+        bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
+    {
+        return STACK_UDP_BUFFER_ERROR;
+    }
+
+    const int size = static_cast<int>(bytes.size());
+    const int sent = send(UDPSocket, reinterpret_cast<const char*>(bytes.data()), size, 0);
+
+    return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
