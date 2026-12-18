@@ -21,6 +21,8 @@ Each listener will keep a separate decoder and jitter buffer for each remote spe
   <img src="docs/stack-lan-group-call.png" alt="Planned LAN group call. P1 and P2 send voice through the host, and P3 decodes and mixes the two streams.">
 </picture>
 
+![Full LAN voice flow. P2 captures stereo audio with PortAudio, encodes it with Opus, and sends it over UDP. The host forwards the packet to P1 and P3, who buffer, decode, mix, and play the audio.](docs/stack-voice-flow.png)
+
 ### Current status
 
 The C++ prototype records stereo microphone audio with PortAudio, encodes and decodes it through Opus in 20 ms blocks, and plays the decoded recording locally. The next milestone is to get three clients exchanging test messages through a UDP room host.
