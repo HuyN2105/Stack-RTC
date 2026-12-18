@@ -5,8 +5,20 @@
 #ifndef STACK_RTC_ROOM_CLIENT_H
 #define STACK_RTC_ROOM_CLIENT_H
 
+// Error codes
+#define STACK_UDP_SUCCESS 0
+#define STACK_UDP_SOCKET_ERROR (-1)
+#define STACK_UDP_BIND_ERROR (-2)
+#define STACK_UDP_WINSOCK_ERROR (-3)
+
+#define STACK_WINSOCK_ERROR WSAGetLastError()
+
 #ifndef STACK_ROOM_PORT
 #define STACK_ROOM_PORT 43872
+#endif
+
+#ifndef STACK_UDP_MAX_BUFFER_SIZE
+#define STACK_UDP_MAX_BUFFER_SIZE 1024
 #endif
 
 #include <winsock2.h>
@@ -17,19 +29,22 @@
 
 class RoomClient {
 public:
-    RoomClient();
+    RoomClient() = default;
     ~RoomClient();
 
-    int init(int port = STACK_ROOM_PORT);
+    int init();
 
     // std::vector<sockaddr_in> searchForHosts(int timeoutMs = 5000);
-    void connectToHost(const std::string& hostAddress, int port);
-    void disconnect();
-    void sendMessage(const std::string& message);
+    int connectToHost(const std::string& hostAddress, int port = STACK_ROOM_PORT);
+    int disconnect();
+    int sendMessage(const std::string& message);
 
 private:
     char * clientName = nullptr;
     sockaddr_in serverAddress = {};
-    SOCKET ClientSocket = INVALID_SOCKET;
+    SOCKET UDPSocket = INVALID_SOCKET;
+
+    [[nodiscard]] int receiveLoop(const std::stop_token& stopToken) const;
+    std::jthread receiverThread_;
 };
 #endif //STACK_RTC_ROOM_CLIENT_H
