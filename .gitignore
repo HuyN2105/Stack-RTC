@@ -19,5 +19,9 @@
 # Local IDE files
 /.idea/
 
+# Local project planning notes
+/FUTURE_PLANS.md
+
+# Local example files for development and testing
 /src/udp_room_example.cpp
 /src/udp_room_example.exe
