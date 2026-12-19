@@ -8,22 +8,6 @@ RoomClient::~RoomClient() {
     disconnect();
 }
 
-int RoomClient::disconnect() {
-    if (UDPSocket == INVALID_SOCKET) {
-        return STACK_UDP_SUCCESS;
-    }
-
-    if (receiverThread_.joinable()) {
-        receiverThread_.request_stop();
-        receiverThread_.join();
-    }
-
-    closesocket(UDPSocket);
-    UDPSocket = INVALID_SOCKET;
-    WSACleanup();
-    return STACK_UDP_SUCCESS;
-}
-
 int RoomClient::init() {
     if (UDPSocket != INVALID_SOCKET) {
         return STACK_UDP_SOCKET_ERROR;
@@ -73,30 +57,19 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port) {
     return STACK_UDP_SUCCESS;
 }
 
-int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
-    char buffer[STACK_UDP_MAX_BUFFER_SIZE];
-    while (!stopToken.stop_requested()) {
-        fd_set readable;
-        FD_ZERO(&readable);
-        FD_SET(UDPSocket, &readable);
-        timeval timeout{.tv_sec = 0, .tv_usec = 200'000};
-
-        const int ready = select(0, &readable, nullptr, nullptr, &timeout);
-        if (ready == 0) {
-            continue;
-        }
-        if (ready == SOCKET_ERROR) {
-            return STACK_WINSOCK_ERROR;
-        }
-
-        const int bytes = recv(UDPSocket, buffer, sizeof(buffer), 0);
-        if (bytes == SOCKET_ERROR) {
-            return STACK_WINSOCK_ERROR;
-        }
-
-        std::cout << std::string_view(buffer, bytes) << std::endl;
+int RoomClient::disconnect() {
+    if (UDPSocket == INVALID_SOCKET) {
+        return STACK_UDP_SUCCESS;
     }
 
+    if (receiverThread_.joinable()) {
+        receiverThread_.request_stop();
+        receiverThread_.join();
+    }
+
+    closesocket(UDPSocket);
+    UDPSocket = INVALID_SOCKET;
+    WSACleanup();
     return STACK_UDP_SUCCESS;
 }
 
@@ -112,4 +85,46 @@ int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
     const int sent = send(UDPSocket, reinterpret_cast<const char*>(bytes.data()), size, 0);
 
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
+}
+
+int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
+    while (!stopToken.stop_requested()) {
+        std::array<uint8_t, STACK_UDP_MAX_BUFFER_SIZE> buffer{};
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(UDPSocket, &readable);
+        timeval timeout{.tv_sec = 0, .tv_usec = 200'000};
+
+        const int ready = select(0, &readable, nullptr, nullptr, &timeout);
+        if (ready == 0) {
+            continue;
+        }
+        if (ready == SOCKET_ERROR) {
+            return STACK_WINSOCK_ERROR;
+        }
+
+        const int bytes = recv(UDPSocket,
+            reinterpret_cast<char *>(buffer.data()),
+            static_cast<int>(buffer.size()),
+            0);
+        if (bytes == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            if (error == WSAEMSGSIZE) {
+                continue;
+            }
+            return error;
+        }
+
+        std::span<const uint8_t> packet{
+            buffer.data(),
+            static_cast<size_t>(bytes)
+        };
+
+        if (const auto id = stack::net::parseJoinAck(packet)) {
+            std::cout << "Joined as client " << *id << std::endl;
+        }
+
+    }
+
+    return STACK_UDP_SUCCESS;
 }

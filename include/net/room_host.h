@@ -10,13 +10,23 @@
 #define STACK_UDP_SOCKET_ERROR (-1)
 #define STACK_UDP_BIND_ERROR (-2)
 #define STACK_UDP_WINSOCK_ERROR (-3)
+#define STACK_UDP_BUFFER_ERROR (-4)
+
+#define STACK_WINSOCK_ERROR WSAGetLastError()
 
 #ifndef STACK_ROOM_PORT
 #define STACK_ROOM_PORT 43872
 #endif
 
+#ifndef STACK_UDP_MAX_BUFFER_SIZE
+#define STACK_UDP_MAX_BUFFER_SIZE 2048
+#endif
+
+#include <iostream>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 #include <thread>
@@ -29,16 +39,20 @@ public:
     int init(int port = STACK_ROOM_PORT);
 
     int start();
-    int forwardBuffer(const std::string& message);
+    int sendBuffer(const sockaddr_in& recipient, std::span<const std::uint8_t> bytes) const;
     int stop();
 private:
     char * roomName = nullptr;
     char * clientName = nullptr;
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
+    std::vector<sockaddr_in> participants;
 
-    void handleClientConnection(SOCKET clientSocket);
-    void broadcastMessage(const std::string& message);
+    [[nodiscard]] int serverLoop(const std::stop_token& stopToken);
+    std::jthread serverThread_;
+
+    int handleClientJoin(const sockaddr_in &sender);
+    int broadcastMessage(const std::string& message);
 
     static bool sameEndpoint(const sockaddr_in& a, const sockaddr_in& b);
 };

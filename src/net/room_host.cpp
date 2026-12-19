@@ -4,7 +4,12 @@
 
 #include "net/room_host.h"
 
-#include <iostream>
+#include <algorithm>
+#include <net/packet.h>
+
+RoomHost::~RoomHost() {
+    stop();
+}
 
 int RoomHost::init(const int port) {
     WSADATA winsock{};
@@ -21,14 +26,126 @@ int RoomHost::init(const int port) {
 
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_addr.s_addr = INADDR_ANY;
-    serverAddress.sin_port = htonl(port);
+    serverAddress.sin_port = htons(port);
+
+    if (bind(UDPSocket, reinterpret_cast<const sockaddr*>(&serverAddress), sizeof(serverAddress)) == SOCKET_ERROR) {
+        stop();
+        return STACK_UDP_BIND_ERROR;
+    }
 
     return STACK_UDP_SUCCESS;
 }
 
-RoomHost::~RoomHost() {
+int RoomHost::start() {
+    if (UDPSocket == INVALID_SOCKET) {
+        return STACK_UDP_SOCKET_ERROR;
+    }
+
+    serverThread_ = std::jthread([this](const std::stop_token& stopToken) {
+        if (const int err = serverLoop(stopToken); err != STACK_UDP_SUCCESS) {
+            std::cerr << "Error in server loop: " << err << std::endl;
+        }
+    });
+
+    return STACK_UDP_SUCCESS;
+}
+
+int RoomHost::sendBuffer(const sockaddr_in& recipient, const std::span<const std::uint8_t> bytes) const {
+    if (UDPSocket == INVALID_SOCKET ||
+        bytes.empty() ||
+        bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
+    {
+        return STACK_UDP_BUFFER_ERROR;
+    }
+
+    const int size = static_cast<int>(bytes.size());
+    const int sent = sendto(UDPSocket,
+        reinterpret_cast<const char*>(bytes.data()),
+        size,
+        0,
+        reinterpret_cast<const sockaddr*>(&recipient),
+        sizeof(recipient));
+
+    return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
+}
+
+int RoomHost::stop() {
+    if (UDPSocket == INVALID_SOCKET) {
+        return STACK_UDP_SUCCESS;
+    }
+
+    if (serverThread_.joinable()) {
+        serverThread_.request_stop();
+        serverThread_.join();
+    }
+
     closesocket(UDPSocket);
+    UDPSocket = INVALID_SOCKET;
     WSACleanup();
+    return STACK_UDP_SUCCESS;
+}
+
+int RoomHost::serverLoop(const std::stop_token& stopToken) {
+    std::array<uint8_t, STACK_UDP_MAX_BUFFER_SIZE> buffer{};
+
+    while (!stopToken.stop_requested()) {
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(UDPSocket, &readable);
+        timeval timeout{0, 200'000};
+        const int ready = select(0, &readable, nullptr, nullptr, &timeout);
+        if (ready == 0) {
+            continue;
+        }
+        if (ready == SOCKET_ERROR) {
+            return WSAGetLastError();
+        }
+
+        sockaddr_in sender{};
+        int senderSize = sizeof(sender);
+
+        const int bytes = recvfrom(UDPSocket,
+            reinterpret_cast<char *>(buffer.data()),
+            static_cast<int>(buffer.size()),
+            0,
+            reinterpret_cast<sockaddr*>(&sender),
+            &senderSize);
+
+        if (bytes == SOCKET_ERROR) {
+            const int error = WSAGetLastError();
+            if (error == WSAEMSGSIZE) {
+                continue;
+            }
+            return error;
+        }
+
+        const std::span<const uint8_t> packet{
+            buffer.data(),
+            static_cast<size_t>(bytes)
+        };
+
+        if (stack::net::isJoinPacket(packet)) {
+            if (const int err = handleClientJoin(sender); err != STACK_UDP_SUCCESS) {
+                std::cerr << "Error handling client join: " << err << std::endl;
+            }
+        }
+    }
+
+    return STACK_UDP_SUCCESS;
+}
+
+int RoomHost::handleClientJoin(const sockaddr_in &sender) {
+    const auto& participant = std::ranges::find_if(participants,[&](const sockaddr_in& peer){return sameEndpoint(sender, peer);});
+
+    const auto id = participant == participants.end() ?
+                    participants.size() :
+                    static_cast<size_t>(participant - participants.begin()) + 1;
+
+    if (participant == participants.end()) {
+        participants.push_back(sender);
+    }
+
+    return sendBuffer(sender, stack::net::makeJoinAck(id));
 }
 
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {

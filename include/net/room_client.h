@@ -19,7 +19,7 @@
 #endif
 
 #ifndef STACK_UDP_MAX_BUFFER_SIZE
-#define STACK_UDP_MAX_BUFFER_SIZE 1024
+#define STACK_UDP_MAX_BUFFER_SIZE 2048
 #endif
 
 #include <net/packet.h>
