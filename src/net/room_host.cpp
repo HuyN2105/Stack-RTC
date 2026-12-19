@@ -79,6 +79,7 @@ int RoomHost::stop() {
         serverThread_.join();
     }
 
+    participants.clear();
     closesocket(UDPSocket);
     UDPSocket = INVALID_SOCKET;
     WSACleanup();
@@ -128,6 +129,8 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
             if (const int err = handleClientJoin(sender); err != STACK_UDP_SUCCESS) {
                 std::cerr << "Error handling client join: " << err << std::endl;
             }
+        } else if (stack::net::isLeavePacket(packet)) {
+            handleClientLeave(sender);
         }
     }
 
@@ -135,17 +138,43 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
 }
 
 int RoomHost::handleClientJoin(const sockaddr_in &sender) {
-    const auto& participant = std::ranges::find_if(participants,[&](const sockaddr_in& peer){return sameEndpoint(sender, peer);});
-
-    const auto id = participant == participants.end() ?
-                    participants.size() :
-                    static_cast<size_t>(participant - participants.begin()) + 1;
-
-    if (participant == participants.end()) {
-        participants.push_back(sender);
+    const auto existing = std::ranges::find_if(participants, [&](const auto& peer) {
+        return peer && sameEndpoint(*peer, sender);
+    });
+    if (existing != participants.end()) {
+        const auto id = static_cast<std::uint16_t>(existing - participants.begin() + 1);
+        return sendBuffer(sender, stack::net::makeJoinAck(id));
     }
 
-    return sendBuffer(sender, stack::net::makeJoinAck(id));
+    const auto freeSlot = std::ranges::find_if(participants, [](const auto& peer) {
+        return !peer;
+    });
+    const auto index = static_cast<std::size_t>(freeSlot - participants.begin());
+    if (index >= UINT16_MAX) {
+        return STACK_UDP_BUFFER_ERROR;
+    }
+
+    if (freeSlot == participants.end()) {
+        participants.push_back(sender);
+    } else {
+        *freeSlot = sender;
+    }
+
+    const auto id = static_cast<std::uint16_t>(index + 1);
+    const int sent = sendBuffer(sender, stack::net::makeJoinAck(id));
+    if (sent != STACK_UDP_SUCCESS) {
+        participants[index].reset();
+    }
+    return sent;
+}
+
+void RoomHost::handleClientLeave(const sockaddr_in& sender) {
+    const auto participant = std::ranges::find_if(participants, [&](const auto& peer) {
+        return peer && sameEndpoint(*peer, sender);
+    });
+    if (participant != participants.end()) {
+        participant->reset();
+    }
 }
 
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {

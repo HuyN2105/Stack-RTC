@@ -4,6 +4,8 @@
 
 #include "net/room_client.h"
 
+#include <syncstream>
+
 RoomClient::~RoomClient() {
     disconnect();
 }
@@ -65,6 +67,7 @@ int RoomClient::disconnect() {
     if (receiverThread_.joinable()) {
         receiverThread_.request_stop();
         receiverThread_.join();
+        sendBuffer(stack::net::makeLeave());
     }
 
     closesocket(UDPSocket);
@@ -121,7 +124,7 @@ int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
         };
 
         if (const auto id = stack::net::parseJoinAck(packet)) {
-            std::cout << "Joined as client " << *id << std::endl;
+            std::osyncstream(std::cout) << "Joined as client " << *id << std::endl;
         }
 
     }

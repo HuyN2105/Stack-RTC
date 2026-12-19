@@ -13,6 +13,10 @@ namespace stack::net {
         };
     }
 
+    std::array<std::uint8_t, 2> makeLeave() {
+        return {PROTOCOL_VERSION, static_cast<std::uint8_t>(PacketType::LEAVE)};
+    }
+
     std::array<std::uint8_t, 4> makeJoinAck(std::uint16_t participantId) {
         return {
             PROTOCOL_VERSION,
@@ -26,6 +30,12 @@ namespace stack::net {
         return  bytes.size() == 2 &&
                 bytes[0] == PROTOCOL_VERSION &&
                 bytes[1] == static_cast<std::uint8_t>(PacketType::JOIN);
+    }
+
+    bool isLeavePacket(std::span<const std::uint8_t> bytes) {
+        return bytes.size() == 2 &&
+               bytes[0] == PROTOCOL_VERSION &&
+               bytes[1] == static_cast<std::uint8_t>(PacketType::LEAVE);
     }
 
     std::optional<std::uint16_t> parseJoinAck(std::span<const std::uint8_t> bytes) {

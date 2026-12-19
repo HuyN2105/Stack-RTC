@@ -153,13 +153,13 @@ static int runJoinTest(const std::string& address) {
         std::cerr << "Could not initialize the room client: " << err << '\n';
         return EXIT_FAILURE;
     }
+    std::cout << "Joining " << address << ':' << STACK_ROOM_PORT
+              << ". Wait for the reply, then press Enter to disconnect." << std::endl;
     if (const int err = client.connectToHost(address); err != STACK_UDP_SUCCESS) {
         std::cerr << "Could not send JOIN: " << err << '\n';
         return EXIT_FAILURE;
     }
 
-    std::cout << "Sent JOIN to " << address << ':' << STACK_ROOM_PORT
-              << ". Wait for the reply, then press Enter to disconnect." << std::endl;
     std::cin.get();
     return client.disconnect() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
 }

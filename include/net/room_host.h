@@ -26,6 +26,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -46,12 +47,14 @@ private:
     char * clientName = nullptr;
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
-    std::vector<sockaddr_in> participants;
+    // Slot index + 1 is the participant ID. Empty slots can be reused.
+    std::vector<std::optional<sockaddr_in>> participants;
 
     [[nodiscard]] int serverLoop(const std::stop_token& stopToken);
     std::jthread serverThread_;
 
     int handleClientJoin(const sockaddr_in &sender);
+    void handleClientLeave(const sockaddr_in& sender);
     int broadcastMessage(const std::string& message);
 
     static bool sameEndpoint(const sockaddr_in& a, const sockaddr_in& b);
