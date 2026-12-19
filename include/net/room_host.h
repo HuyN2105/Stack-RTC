@@ -25,12 +25,20 @@
 #include <iostream>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <thread>
+
+struct Participant {
+    std::string name;
+    sockaddr_in endpoint{};
+    std::chrono::steady_clock::time_point lastSeen;
+};
 
 class RoomHost {
 public:
@@ -44,17 +52,16 @@ public:
     int stop();
 private:
     char * roomName = nullptr;
-    char * clientName = nullptr;
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
     // Slot index + 1 is the participant ID. Empty slots can be reused.
-    std::vector<std::optional<sockaddr_in>> participants;
+    std::vector<std::optional<Participant>> participants;
 
     [[nodiscard]] int serverLoop(const std::stop_token& stopToken);
     std::jthread serverThread_;
 
-    int handleClientJoin(const sockaddr_in &sender);
-    void handleClientLeave(const sockaddr_in& sender);
+    int handleClientJoin(const sockaddr_in& sender, std::string_view name);
+    std::vector<std::optional<Participant>>::iterator findParticipant(const sockaddr_in& sender);
     int broadcastMessage(const std::string& message);
 
     static bool sameEndpoint(const sockaddr_in& a, const sockaddr_in& b);

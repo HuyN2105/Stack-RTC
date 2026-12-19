@@ -6,6 +6,11 @@
 
 #include <algorithm>
 #include <net/packet.h>
+#include <syncstream>
+
+namespace {
+constexpr auto participantTimeout = std::chrono::seconds(10);
+}
 
 RoomHost::~RoomHost() {
     stop();
@@ -90,9 +95,20 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
     std::array<uint8_t, STACK_UDP_MAX_BUFFER_SIZE> buffer{};
 
     while (!stopToken.stop_requested()) {
+        const auto now = std::chrono::steady_clock::now();
+        for (std::size_t index = 0; index < participants.size(); ++index) {
+            auto& participant = participants[index];
+            if (participant && now - participant->lastSeen >= participantTimeout) {
+                std::osyncstream(std::cout) << participant->name << " (P" << index + 1
+                                           << ") timed out." << std::endl;
+                participant.reset();
+            }
+        }
+
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(UDPSocket, &readable);
+
         timeval timeout{0, 200'000};
         const int ready = select(0, &readable, nullptr, nullptr, &timeout);
         if (ready == 0) {
@@ -114,7 +130,7 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
 
         if (bytes == SOCKET_ERROR) {
             const int error = WSAGetLastError();
-            if (error == WSAEMSGSIZE) {
+            if (error == WSAEMSGSIZE || error == WSAECONNRESET) {
                 continue;
             }
             return error;
@@ -125,23 +141,34 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
             static_cast<size_t>(bytes)
         };
 
-        if (stack::net::isJoinPacket(packet)) {
-            if (const int err = handleClientJoin(sender); err != STACK_UDP_SUCCESS) {
+        if (const auto name = stack::net::parseJoinName(packet)) {
+            if (const int err = handleClientJoin(sender, *name); err != STACK_UDP_SUCCESS) {
                 std::cerr << "Error handling client join: " << err << std::endl;
             }
         } else if (stack::net::isLeavePacket(packet)) {
-            handleClientLeave(sender);
+            const auto participant = findParticipant(sender);
+            if (participant != participants.end()) {
+                const auto id = participant - participants.begin() + 1;
+                std::osyncstream(std::cout) << (*participant)->name << " (P" << id
+                                           << ") left." << std::endl;
+                participant->reset();
+            }
+        } else if (stack::net::isHeartbeatPacket(packet)) {
+            const auto participant = findParticipant(sender);
+            if (participant != participants.end()) {
+                (*participant)->lastSeen = std::chrono::steady_clock::now();
+            }
         }
     }
 
     return STACK_UDP_SUCCESS;
 }
 
-int RoomHost::handleClientJoin(const sockaddr_in &sender) {
-    const auto existing = std::ranges::find_if(participants, [&](const auto& peer) {
-        return peer && sameEndpoint(*peer, sender);
-    });
+int RoomHost::handleClientJoin(const sockaddr_in &sender, std::string_view name) {
+    const auto now = std::chrono::steady_clock::now();
+    const auto existing = findParticipant(sender);
     if (existing != participants.end()) {
+        (*existing)->lastSeen = now;
         const auto id = static_cast<std::uint16_t>(existing - participants.begin() + 1);
         return sendBuffer(sender, stack::net::makeJoinAck(id));
     }
@@ -155,26 +182,24 @@ int RoomHost::handleClientJoin(const sockaddr_in &sender) {
     }
 
     if (freeSlot == participants.end()) {
-        participants.push_back(sender);
-    } else {
-        *freeSlot = sender;
+        participants.emplace_back();
     }
+    participants[index].emplace(Participant{std::string(name), sender, now});
 
     const auto id = static_cast<std::uint16_t>(index + 1);
     const int sent = sendBuffer(sender, stack::net::makeJoinAck(id));
     if (sent != STACK_UDP_SUCCESS) {
         participants[index].reset();
+        return sent;
     }
-    return sent;
+    std::osyncstream(std::cout) << participants[index]->name << " joined as P" << id << std::endl;
+    return STACK_UDP_SUCCESS;
 }
 
-void RoomHost::handleClientLeave(const sockaddr_in& sender) {
-    const auto participant = std::ranges::find_if(participants, [&](const auto& peer) {
-        return peer && sameEndpoint(*peer, sender);
+std::vector<std::optional<Participant>>::iterator RoomHost::findParticipant(const sockaddr_in& sender) {
+    return std::ranges::find_if(participants, [&](const auto& peer) {
+        return peer && sameEndpoint(peer->endpoint, sender);
     });
-    if (participant != participants.end()) {
-        participant->reset();
-    }
 }
 
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {

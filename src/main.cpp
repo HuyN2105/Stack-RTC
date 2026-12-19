@@ -147,7 +147,13 @@ static int runHostTest() {
     return host.stop() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-static int runJoinTest(const std::string& address) {
+static int runJoinTest(const std::string& address, std::string_view name) {
+    if (!stack::net::isValidParticipantName(name)) {
+        std::cerr << "Use a display name of 1 to " << stack::net::maxParticipantNameBytes
+                  << " bytes containing a visible character and no control characters.\n";
+        return EXIT_FAILURE;
+    }
+
     RoomClient client;
     if (const int err = client.init(); err != STACK_UDP_SUCCESS) {
         std::cerr << "Could not initialize the room client: " << err << '\n';
@@ -155,7 +161,7 @@ static int runJoinTest(const std::string& address) {
     }
     std::cout << "Joining " << address << ':' << STACK_ROOM_PORT
               << ". Wait for the reply, then press Enter to disconnect." << std::endl;
-    if (const int err = client.connectToHost(address); err != STACK_UDP_SUCCESS) {
+    if (const int err = client.connectToHost(address, STACK_ROOM_PORT, name); err != STACK_UDP_SUCCESS) {
         std::cerr << "Could not send JOIN: " << err << '\n';
         return EXIT_FAILURE;
     }
@@ -172,10 +178,10 @@ int main(int argc, char* argv[]) {
     if (argc == 2 && mode == "host") {
         return runHostTest();
     }
-    if ((argc == 2 || argc == 3) && mode == "join") {
-        return runJoinTest(argc == 3 ? argv[2] : "127.0.0.1");
+    if (argc <= 4 && mode == "join") {
+        return runJoinTest(argc >= 3 ? argv[2] : "127.0.0.1", argc == 4 ? argv[3] : "Guest");
     }
 
-    std::cerr << "Usage: Stack_RTC [audio | host | join [host-ip]]\n";
+    std::cerr << "Usage: Stack_RTC [audio | host | join [host-ip [name]]]\n";
     return EXIT_FAILURE;
 }

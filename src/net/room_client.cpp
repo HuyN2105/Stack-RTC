@@ -4,7 +4,12 @@
 
 #include "net/room_client.h"
 
+#include <chrono>
 #include <syncstream>
+
+namespace {
+constexpr auto heartbeatInterval = std::chrono::seconds(2);
+}
 
 RoomClient::~RoomClient() {
     disconnect();
@@ -29,9 +34,14 @@ int RoomClient::init() {
     return STACK_UDP_SUCCESS;
 }
 
-int RoomClient::connectToHost(const std::string &hostAddress, int port) {
+int RoomClient::connectToHost(const std::string &hostAddress, int port, std::string_view name) {
     if (UDPSocket == INVALID_SOCKET || receiverThread_.joinable()) {
         return STACK_UDP_SOCKET_ERROR;
+    }
+
+    const auto joinPacket = stack::net::makeJoin(name);
+    if (joinPacket.empty()) {
+        return STACK_UDP_BUFFER_ERROR;
     }
 
     serverAddress.sin_family = AF_INET;
@@ -44,14 +54,14 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port) {
 
     if (connect(UDPSocket, reinterpret_cast<const sockaddr*>(&serverAddress),
         sizeof(serverAddress)) == SOCKET_ERROR ||
-        sendBuffer(stack::net::makeJoin()))
+        sendBuffer(joinPacket) != STACK_UDP_SUCCESS)
     {
         disconnect();
         return STACK_UDP_SOCKET_ERROR;
     }
 
-    receiverThread_ = std::jthread([this](const std::stop_token& stopToken) {
-        if (const int err = receiveLoop(stopToken); err != STACK_UDP_SUCCESS) {
+    receiverThread_ = std::jthread([this, displayName = std::string(name)](const std::stop_token& stopToken) {
+        if (const int err = receiveLoop(stopToken, displayName); err != STACK_UDP_SUCCESS) {
             std::cerr << "Error in receive loop: " << err << std::endl;
         }
     });
@@ -90,8 +100,17 @@ int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
-int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
+int RoomClient::receiveLoop(const std::stop_token& stopToken, std::string_view name) const {
+    std::optional<std::chrono::steady_clock::time_point> nextHeartbeat;
     while (!stopToken.stop_requested()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (nextHeartbeat && now >= *nextHeartbeat) {
+            if (const int err = sendBuffer(stack::net::makeHeartbeat()); err != STACK_UDP_SUCCESS) {
+                return err;
+            }
+            nextHeartbeat = now + heartbeatInterval;
+        }
+
         std::array<uint8_t, STACK_UDP_MAX_BUFFER_SIZE> buffer{};
         fd_set readable;
         FD_ZERO(&readable);
@@ -123,8 +142,9 @@ int RoomClient::receiveLoop(const std::stop_token& stopToken) const {
             static_cast<size_t>(bytes)
         };
 
-        if (const auto id = stack::net::parseJoinAck(packet)) {
-            std::osyncstream(std::cout) << "Joined as client " << *id << std::endl;
+        if (const auto id = stack::net::parseJoinAck(packet); id && !nextHeartbeat) {
+            std::osyncstream(std::cout) << "Joined as " << name << " (P" << *id << ')' << std::endl;
+            nextHeartbeat = std::chrono::steady_clock::now() + heartbeatInterval;
         }
 
     }

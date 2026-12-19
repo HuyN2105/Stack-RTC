@@ -39,16 +39,16 @@ public:
     int init();
 
     // std::vector<sockaddr_in> searchForHosts(int timeoutMs = 5000);
-    int connectToHost(const std::string& hostAddress, int port = STACK_ROOM_PORT);
+    int connectToHost(const std::string& hostAddress, int port = STACK_ROOM_PORT,
+                      std::string_view name = "Guest");
     int disconnect();
     int sendBuffer(std::span<const std::uint8_t> bytes) const;
 
 private:
-    char * clientName = nullptr;
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
 
-    [[nodiscard]] int receiveLoop(const std::stop_token& stopToken) const;
+    [[nodiscard]] int receiveLoop(const std::stop_token& stopToken, std::string_view name) const;
     std::jthread receiverThread_;
 };
 #endif //STACK_RTC_ROOM_CLIENT_H

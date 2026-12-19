@@ -3,6 +3,8 @@
 //
 #include <net/packet.h>
 
+#include <algorithm>
+
 namespace stack::net {
     constexpr std::uint8_t PROTOCOL_VERSION = 1;
 
@@ -13,8 +15,36 @@ namespace stack::net {
         };
     }
 
+    bool isValidParticipantName(std::string_view name) {
+        return !name.empty() && name.size() <= maxParticipantNameBytes &&
+               name.find_first_not_of(' ') != std::string_view::npos &&
+               std::ranges::none_of(name, [](unsigned char byte) {
+                   return byte < 0x20 || byte == 0x7f;
+               });
+    }
+
+    std::vector<std::uint8_t> makeJoin(std::string_view name) {
+        if (!isValidParticipantName(name)) {
+            return {};
+        }
+        const auto header = makeJoin();
+        std::vector<std::uint8_t> packet(header.begin(), header.end());
+        packet.insert(packet.end(), name.begin(), name.end());
+        return packet;
+    }
+
     std::array<std::uint8_t, 2> makeLeave() {
-        return {PROTOCOL_VERSION, static_cast<std::uint8_t>(PacketType::LEAVE)};
+        return {
+            PROTOCOL_VERSION,
+            static_cast<std::uint8_t>(PacketType::LEAVE)
+        };
+    }
+
+    std::array<std::uint8_t, 2> makeHeartbeat() {
+        return {
+            PROTOCOL_VERSION,
+            static_cast<std::uint8_t>(PacketType::HEARTBEAT)
+        };
     }
 
     std::array<std::uint8_t, 4> makeJoinAck(std::uint16_t participantId) {
@@ -27,15 +57,36 @@ namespace stack::net {
     }
 
     bool isJoinPacket(std::span<const std::uint8_t> bytes) {
-        return  bytes.size() == 2 &&
-                bytes[0] == PROTOCOL_VERSION &&
-                bytes[1] == static_cast<std::uint8_t>(PacketType::JOIN);
+        return parseJoinName(bytes).has_value();
+    }
+
+    std::optional<std::string_view> parseJoinName(std::span<const std::uint8_t> bytes) {
+        if (bytes.size() < 2 || bytes.size() > 2 + maxParticipantNameBytes ||
+            bytes[0] != PROTOCOL_VERSION ||
+            bytes[1] != static_cast<std::uint8_t>(PacketType::JOIN)) {
+            return std::nullopt;
+        }
+        if (bytes.size() == 2) {
+            return "Guest";
+        }
+
+        const std::string_view name(reinterpret_cast<const char*>(bytes.data() + 2), bytes.size() - 2);
+        if (!isValidParticipantName(name)) {
+            return std::nullopt;
+        }
+        return name;
     }
 
     bool isLeavePacket(std::span<const std::uint8_t> bytes) {
         return bytes.size() == 2 &&
                bytes[0] == PROTOCOL_VERSION &&
                bytes[1] == static_cast<std::uint8_t>(PacketType::LEAVE);
+    }
+
+    bool isHeartbeatPacket(std::span<const std::uint8_t> bytes) {
+        return bytes.size() == 2 &&
+               bytes[0] == PROTOCOL_VERSION &&
+               bytes[1] == static_cast<std::uint8_t>(PacketType::HEARTBEAT);
     }
 
     std::optional<std::uint16_t> parseJoinAck(std::span<const std::uint8_t> bytes) {
