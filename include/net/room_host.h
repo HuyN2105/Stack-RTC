@@ -29,13 +29,13 @@ public:
     int init(int port = STACK_ROOM_PORT);
 
     int start();
-    int sendMessage(const std::string& message);
+    int forwardBuffer(const std::string& message);
     int stop();
 private:
     char * roomName = nullptr;
     char * clientName = nullptr;
     sockaddr_in serverAddress = {};
-    SOCKET ServerSocket = INVALID_SOCKET;
+    SOCKET UDPSocket = INVALID_SOCKET;
 
     void handleClientConnection(SOCKET clientSocket);
     void broadcastMessage(const std::string& message);

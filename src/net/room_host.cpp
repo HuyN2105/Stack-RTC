@@ -10,12 +10,11 @@ int RoomHost::init(const int port) {
     WSADATA winsock{};
     const int startupError = WSAStartup(MAKEWORD(2, 2), &winsock);
     if (startupError != 0) {
-        std::cerr << "Failed to initialize Winsock" << std::endl;
         return STACK_UDP_WINSOCK_ERROR;
     }
 
-    ServerSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (ServerSocket == INVALID_SOCKET) {
+    UDPSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (UDPSocket == INVALID_SOCKET) {
         WSACleanup();
         return STACK_UDP_SOCKET_ERROR;
     }
@@ -28,7 +27,7 @@ int RoomHost::init(const int port) {
 }
 
 RoomHost::~RoomHost() {
-    closesocket(ServerSocket);
+    closesocket(UDPSocket);
     WSACleanup();
 }
 
