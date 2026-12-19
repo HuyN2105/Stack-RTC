@@ -1,6 +1,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <iostream>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <opus/opus.h>
@@ -9,6 +12,8 @@
 
 #include "audio/audio_device.h"
 #include "audio/audio_codec.h"
+#include "net/room_client.h"
+#include "net/room_host.h"
 
 static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     if (Pa_GetDeviceInfo(input) == nullptr || Pa_GetDeviceInfo(output) == nullptr)
@@ -89,7 +94,7 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     return device.stop();
 }
 
-int main() {
+static int runAudioTest() {
     // Initialization
     PaError err = Pa_Initialize();
     if (err != paNoError) {
@@ -123,4 +128,54 @@ int main() {
     }
 
     return recordError == paNoError && err == paNoError ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static int runHostTest() {
+    RoomHost host;
+    if (const int err = host.init(); err != STACK_UDP_SUCCESS) {
+        std::cerr << "Could not bind the room host: " << err << '\n';
+        return EXIT_FAILURE;
+    }
+    if (const int err = host.start(); err != STACK_UDP_SUCCESS) {
+        std::cerr << "Could not start the room host: " << err << '\n';
+        return EXIT_FAILURE;
+    }
+
+    std::cout << "Hosting on UDP port " << STACK_ROOM_PORT
+              << ". Press Enter to stop." << std::endl;
+    std::cin.get();
+    return host.stop() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+static int runJoinTest(const std::string& address) {
+    RoomClient client;
+    if (const int err = client.init(); err != STACK_UDP_SUCCESS) {
+        std::cerr << "Could not initialize the room client: " << err << '\n';
+        return EXIT_FAILURE;
+    }
+    if (const int err = client.connectToHost(address); err != STACK_UDP_SUCCESS) {
+        std::cerr << "Could not send JOIN: " << err << '\n';
+        return EXIT_FAILURE;
+    }
+
+    std::cout << "Sent JOIN to " << address << ':' << STACK_ROOM_PORT
+              << ". Wait for the reply, then press Enter to disconnect." << std::endl;
+    std::cin.get();
+    return client.disconnect() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
+int main(int argc, char* argv[]) {
+    if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "audio")) {
+        return runAudioTest();
+    }
+    const std::string_view mode = argv[1];
+    if (argc == 2 && mode == "host") {
+        return runHostTest();
+    }
+    if ((argc == 2 || argc == 3) && mode == "join") {
+        return runJoinTest(argc == 3 ? argv[2] : "127.0.0.1");
+    }
+
+    std::cerr << "Usage: Stack_RTC [audio | host | join [host-ip]]\n";
+    return EXIT_FAILURE;
 }
