@@ -2,10 +2,13 @@
 // Created by HuyN on 12/11/2026.
 //
 
+#include <audio/audio_codec.h>
 #include <audio/audio_device.h>
 
 namespace {
     constexpr auto channels = AudioDevice::channels;
+    // Keep one packet of headroom for uneven arrivals during a call.
+    constexpr auto voicePlaybackStartSamples = 2 * AudioCodec::framesPerPacket * channels;
 
     int loopbackCallBack(const void* input, void* output,
                         unsigned long frameCount, // framesPerBuffer
@@ -239,7 +242,8 @@ PaError AudioDevice::openVoiceStream(const PaDeviceIndex inputDevice, const PaDe
         .device = inputDevice,
         .channelCount = channels,
         .sampleFormat = paFloat32,
-        .suggestedLatency = inputDeviceInfo->defaultLowOutputLatency,
+        // Request the minimum host buffering, matching the tested WASAPI setting.
+        .suggestedLatency = 0.0,
         .hostApiSpecificStreamInfo = nullptr,
     };
 
@@ -261,7 +265,7 @@ int AudioDevice::voiceStreamCallback(
     const void* input, void* output, unsigned long frameCount,
     const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
 {
-    const auto&[capture, playback] = *static_cast<VoiceStreamData*>(userData);
+    auto& [capture, playback, playbackBuffered] = *static_cast<VoiceStreamData*>(userData);
     const auto sampleCount = static_cast<size_t>(frameCount) * channels;
 
     if (input) {
@@ -270,9 +274,13 @@ int AudioDevice::voiceStreamCallback(
         });
     }
 
-    playback->popInto({
-        static_cast<float*>(output), sampleCount
-    });
+    const auto outputSamples = std::span{static_cast<float*>(output), sampleCount};
+    if (!playbackBuffered && playback->availableSamples() < voicePlaybackStartSamples) {
+        std::ranges::fill(outputSamples, 0.0f);
+        return paContinue;
+    }
+
+    playbackBuffered = playback->popInto(outputSamples) == sampleCount;
 
     return paContinue;
 }

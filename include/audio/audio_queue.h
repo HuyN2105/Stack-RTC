@@ -15,7 +15,9 @@ class AudioQueue {
 public:
     bool tryPush(std::span<const float> input);
 
-    void popInto(std::span<float> output);
+    // Consumer-side snapshot of the number of queued interleaved samples
+    [[nodiscard]] std::size_t availableSamples() const;
+    std::size_t popInto(std::span<float> output);
     [[nodiscard]] bool tryPopExact(std::span<float> output);
 
 private:

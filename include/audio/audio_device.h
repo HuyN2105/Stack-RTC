@@ -57,6 +57,7 @@ private:
     struct VoiceStreamData {
         AudioQueue* capture;
         AudioQueue* playback;
+        bool playbackBuffered = false;
     };
     VoiceStreamData voiceStreamData_{};
 
