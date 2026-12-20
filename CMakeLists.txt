@@ -41,6 +41,12 @@ add_executable(Stack_RTC
         src/audio/audio_queue.cpp
 )
 
+enable_language(RC)
+target_sources(Stack_RTC PRIVATE resources/stack.rc)
+set_property(SOURCE resources/stack.rc APPEND PROPERTY
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/stack.ico"
+)
+
 target_include_directories(Stack_RTC
         PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
