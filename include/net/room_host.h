@@ -11,6 +11,7 @@
 #define STACK_UDP_BIND_ERROR (-2)
 #define STACK_UDP_WINSOCK_ERROR (-3)
 #define STACK_UDP_BUFFER_ERROR (-4)
+#define STACK_UDP_VOICE_PACKET_ERROR (-5)
 
 #define STACK_WINSOCK_ERROR WSAGetLastError()
 
@@ -33,6 +34,8 @@
 #include <string_view>
 #include <vector>
 #include <thread>
+#include <syncstream>
+#include <algorithm>
 
 struct Participant {
     std::string name;
@@ -62,7 +65,8 @@ private:
 
     int handleClientJoin(const sockaddr_in& sender, std::string_view name);
     std::vector<std::optional<Participant>>::iterator findParticipant(const sockaddr_in& sender);
-    int broadcastMessage(const std::string& message);
+    int handleMessagePacket(const sockaddr_in& sender, std::span<const std::uint8_t> bytes);
+    int handleVoicePacket(const sockaddr_in& sender, std::span<const std::uint8_t> bytes);
 
     static bool sameEndpoint(const sockaddr_in& a, const sockaddr_in& b);
 };

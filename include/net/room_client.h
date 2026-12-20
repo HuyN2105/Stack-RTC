@@ -30,6 +30,8 @@
 #include <thread>
 #include <iostream>
 #include <string_view>
+#include <chrono>
+#include <syncstream>
 
 class RoomClient {
 public:
@@ -48,7 +50,12 @@ private:
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
 
-    [[nodiscard]] int receiveLoop(const std::stop_token& stopToken, std::string_view name) const;
+    [[nodiscard]] int broadcastMessagePacket(const std::uint8_t* data, std::size_t size);
+    [[nodiscard]] int receiveMessagePacket(const std::uint8_t* data, std::size_t size);
+    [[nodiscard]] int receiveVoicePacket(std::span<const std::uint8_t> bytes);
+    [[nodiscard]] int broadcastVoicePacket(const std::uint8_t* data, std::size_t size);
+
+    [[nodiscard]] int clientLoop(const std::stop_token& stopToken, std::string_view name);
     std::jthread receiverThread_;
 };
 #endif //STACK_RTC_ROOM_CLIENT_H

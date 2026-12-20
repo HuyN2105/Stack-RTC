@@ -5,8 +5,6 @@
 #ifndef STACK_RTC_PACKET_H
 #define STACK_RTC_PACKET_H
 
-#pragma once
-
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,9 +12,11 @@
 #include <span>
 #include <string_view>
 #include <vector>
+#include <algorithm>
 
 namespace stack::net {
     inline constexpr std::size_t maxParticipantNameBytes = 32;
+
     enum PacketType {
         JOIN = 1,
         JOIN_ACK = 2,
@@ -43,7 +43,11 @@ namespace stack::net {
     std::array<uint8_t, 2> makeHeartbeat();
     // [Version (1 byte)][PacketType (1 byte)][ParticipantId high byte (1 byte)][ParticipantId low byte (1 byte)]
     std::array<uint8_t, 4> makeJoinAck(std::uint16_t participantId);
-    // high byte and low byte basically means participantId consists of 2 bytes of uint8_t, so basically 255 * 256 + 255 = 65535, so the max participantId is 65535
+    // std::vector<uint8_t> makeMessagePacket(
+    //     std::uint16_t speakerId,
+    //     std::uint16_t sequence,
+    //     std::span<const std::uint8_t> opus
+    // );
     std::vector<uint8_t> makeVoicePacket(
         std::uint16_t speakerId,
         std::uint16_t sequence,

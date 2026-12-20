@@ -2,10 +2,10 @@
 // Created by HuyN on 12/7/2026.
 //
 
+#pragma once
+
 #ifndef STACK_RTC_LOGGER_H
 #define STACK_RTC_LOGGER_H
-
-#pragma once
 
 #include <iostream>
 #include <string>

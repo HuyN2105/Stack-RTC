@@ -3,10 +3,7 @@
 //
 
 #include "net/room_host.h"
-
-#include <algorithm>
 #include <net/packet.h>
-#include <syncstream>
 
 namespace {
 constexpr auto participantTimeout = std::chrono::seconds(10);
@@ -141,10 +138,11 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
             static_cast<size_t>(bytes)
         };
 
+        int err = STACK_UDP_SUCCESS;
+
+        // Packet processing
         if (const auto name = stack::net::parseJoinName(packet)) {
-            if (const int err = handleClientJoin(sender, *name); err != STACK_UDP_SUCCESS) {
-                std::cerr << "Error handling client join: " << err << std::endl;
-            }
+            err = handleClientJoin(sender, *name);
         } else if (stack::net::isLeavePacket(packet)) {
             const auto participant = findParticipant(sender);
             if (participant != participants.end()) {
@@ -158,6 +156,12 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
             if (participant != participants.end()) {
                 (*participant)->lastSeen = std::chrono::steady_clock::now();
             }
+        } else if (stack::net::isVoicePacket(packet)) {
+            err = handleVoicePacket(sender, packet);
+        }
+
+        if (err != STACK_UDP_SUCCESS) {
+            std::cerr << "Error handling packet: " << err << std::endl;
         }
     }
 
@@ -202,8 +206,36 @@ std::vector<std::optional<Participant>>::iterator RoomHost::findParticipant(cons
     });
 }
 
-int RoomHost::broadcastMessage(const std::string &message) {
 
+int RoomHost::handleVoicePacket(const sockaddr_in& sender, std::span<const std::uint8_t> bytes) {
+    const auto speaker = findParticipant(sender);
+    if (speaker == participants.end() || !*speaker) {
+        return STACK_UDP_VOICE_PACKET_ERROR;
+    }
+
+    const auto voicePacket = stack::net::parseVoicePacket(bytes);
+    if (!voicePacket) {
+        return STACK_UDP_VOICE_PACKET_ERROR;
+    }
+
+    const auto completeVoicePacket = stack::net::makeVoicePacket(speaker - participants.begin() + 1, voicePacket->sequence, voicePacket->opus);
+    if (!completeVoicePacket.data()) {
+        return STACK_UDP_VOICE_PACKET_ERROR;
+    }
+
+    int result = STACK_UDP_SUCCESS;
+    for (const auto &participant : participants) {
+        if (!participant && sameEndpoint(participant->endpoint, sender)) {
+            continue;
+        }
+
+        const int err = sendBuffer(participant->endpoint, completeVoicePacket);
+        if (err != STACK_UDP_SUCCESS && result == STACK_UDP_SUCCESS) {
+            result = err;
+        }
+    }
+
+    return result;
 }
 
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {

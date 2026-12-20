@@ -3,10 +3,6 @@
 //
 
 #include "audio/audio_codec.h"
-
-#include <algorithm>
-#include <cstdint>
-
 #include "audio/audio_device.h"
 
 namespace {

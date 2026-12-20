@@ -15,6 +15,8 @@
 
 #include <cstddef>
 #include <portaudio/portaudio.h>
+#include <algorithm>
+#include <cstring>
 
 struct RecordBuffer {
     float* recordBuffer = nullptr;

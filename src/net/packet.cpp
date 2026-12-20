@@ -3,8 +3,6 @@
 //
 #include <net/packet.h>
 
-#include <algorithm>
-
 namespace stack::net {
     constexpr std::uint8_t PROTOCOL_VERSION = 1;
 
@@ -126,20 +124,20 @@ namespace stack::net {
     }
 
     bool isVoicePacket(std::span<const std::uint8_t> bytes) {
-        return  bytes.size() <= voiceHeaderSize &&
-                bytes.size() > maxVoicePacketSize &&
+        return  bytes.size() > voiceHeaderSize &&
+                bytes.size() <= maxVoicePacketSize &&
                 bytes[0] == PROTOCOL_VERSION &&
                 bytes[1] == static_cast<std::uint8_t>(PacketType::VOICE);
     }
 
     std::optional<VoicePacketView> parseVoicePacket(std::span<const std::uint8_t> bytes) {
-        if (isVoicePacket(bytes)) {
+        if (!isVoicePacket(bytes)) {
             return std::nullopt;
         }
 
         return VoicePacketView{
             .speakerId = static_cast<std::uint16_t>(bytes[2] << 8 | bytes[3]),
-            .sequence = static_cast<std::uint8_t>(bytes[4] << 8 | bytes[5]),
+            .sequence = static_cast<std::uint16_t>(bytes[4] << 8 | bytes[5]),
             .opus = bytes.subspan(voiceHeaderSize)
         };
     }

@@ -3,12 +3,8 @@
 //
 
 #include <audio/audio_device.h>
-
 #include "portaudio/portaudio.h"
 #include "utils/logger.hpp"
-
-#include <algorithm>
-#include <cstring>
 
 namespace {
     constexpr auto channels = AudioDevice::channels;

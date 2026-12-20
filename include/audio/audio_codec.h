@@ -7,10 +7,12 @@
 
 #ifndef APPLICATION
 #define APPLICATION OPUS_APPLICATION_VOIP
-#include <cstddef>
 #endif
 
 #include <opus/opus.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstddef>
 
 class AudioCodec {
 public:

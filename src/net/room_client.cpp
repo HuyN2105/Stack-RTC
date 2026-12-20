@@ -4,9 +4,6 @@
 
 #include "net/room_client.h"
 
-#include <chrono>
-#include <syncstream>
-
 namespace {
 constexpr auto heartbeatInterval = std::chrono::seconds(2);
 }
@@ -61,7 +58,7 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
     }
 
     receiverThread_ = std::jthread([this, displayName = std::string(name)](const std::stop_token& stopToken) {
-        if (const int err = receiveLoop(stopToken, displayName); err != STACK_UDP_SUCCESS) {
+        if (const int err = clientLoop(stopToken, displayName); err != STACK_UDP_SUCCESS) {
             std::cerr << "Error in receive loop: " << err << std::endl;
         }
     });
@@ -100,7 +97,19 @@ int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
-int RoomClient::receiveLoop(const std::stop_token& stopToken, std::string_view name) const {
+int RoomClient::receiveVoicePacket(std::span<const std::uint8_t> bytes) {
+    if (UDPSocket == INVALID_SOCKET ||
+        bytes.empty() ||
+        bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
+    {
+        return STACK_UDP_BUFFER_ERROR;
+    }
+
+    
+
+}
+
+int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view name) {
     std::optional<std::chrono::steady_clock::time_point> nextHeartbeat;
     while (!stopToken.stop_requested()) {
         const auto now = std::chrono::steady_clock::now();
@@ -142,11 +151,18 @@ int RoomClient::receiveLoop(const std::stop_token& stopToken, std::string_view n
             static_cast<size_t>(bytes)
         };
 
+        int err = STACK_UDP_SUCCESS;
+
         if (const auto id = stack::net::parseJoinAck(packet); id && !nextHeartbeat) {
             std::osyncstream(std::cout) << "Joined as " << name << " (P" << *id << ')' << std::endl;
             nextHeartbeat = std::chrono::steady_clock::now() + heartbeatInterval;
+        } else if (stack::net::isVoicePacket(packet)) {
+            err = receiveVoicePacket(packet);
         }
 
+        if (err != STACK_UDP_SUCCESS) {
+            return err;
+        }
     }
 
     return STACK_UDP_SUCCESS;
