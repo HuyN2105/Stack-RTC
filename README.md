@@ -25,7 +25,7 @@ Each listener will keep a separate decoder and jitter buffer for each remote spe
 
 ### Current status
 
-The C++ prototype records stereo microphone audio with PortAudio, encodes and decodes it through Opus in 20 ms blocks, and plays the decoded recording locally. The next milestone is to get three clients exchanging test messages through a UDP room host.
+The C++ prototype records stereo microphone audio with PortAudio, encodes and decodes it through Opus in 20 ms blocks, and plays the decoded recording locally. The UDP host already supports joining with a display name, leaving, heartbeats, and reusing participant IDs after a timeout. The next milestone is to forward numbered test packets between three clients.
 
 ## Repository layout
 
@@ -40,11 +40,20 @@ The `build/` directory and the dependency source trees under `external_files/` a
 
 ![Stack roadmap. Local stereo audio is done. The UDP room prototype is next, followed by recorded and live LAN voice, a three-person call, café testing, a WebRTC browser version, and a public beta.](docs/stack-roadmap.png)
 
-- **UDP room test.** Run the host and three clients on one PC. When P1 sends a numbered message, P2 and P3 should receive it once and P1 should receive no copy. Repeat with each client as the sender.
-- **Recorded voice test.** Send one Opus packet every 20 ms. Start on the same PC, then move the receiver to a second PC on the LAN. Check the received sequence numbers and compare playback with the local Opus test.
-- **Live group test.** Have P1 and P2 speak at the same time while P3 listens. Drop or delay a packet from one speaker and check that the other voice keeps playing. Add join and leave handling so clients can discard playback state for someone who leaves.
-- **Café trial.** Check whether the café PCs can reach the host. Test headset selection and push-to-talk, then measure delay and listen for dropouts during a game.
-- **Browser beta.** Start with small invite-only rooms. Use the measured bandwidth and concurrent room capacity to set limits on room creation and joins before a wider release.
+### First release · Windows LAN alpha
+
+The goal is for three friends to start a call on the same network, with the host able to speak and listen. A console interface is enough for this release.
+
+1. **Finish UDP forwarding.** Send numbered test packets through the host. With three clients connected, verify that a packet reaches the other two and the sender receives no copy. Check graceful leave, forced close, and rejoining while the other clients keep their IDs.
+2. **Play recorded voice on a second PC.** Send one Opus packet every 20 ms. Preserve its sequence number and have the host attach the sender ID. Compare the receiver’s playback with the local Opus test.
+3. **Make a live two-way call.** Queue microphone samples for encoding and keep playback running as packets arrive. Test that each person can speak while hearing the other, including when a packet arrives late or goes missing.
+4. **Get three people talking.** Make the host command start the relay and join it as a local client. Give each speaker a separate jitter buffer and decoder. Have P1 and P2 talk at the same time while P3 listens, then have one speaker leave and rejoin during the call.
+5. **Make rooms easy to find and use.** Add room names and LAN discovery, with manual IP and port entry as a fallback. Add headset selection, mute, and push-to-talk. Test that discovery lists rooms without joining them.
+6. **Package and test the alpha.** Try the Windows build on a PC without the development toolchain. Include quick-start commands and troubleshooting for device selection and LAN connectivity. Play a match together at a café and check joining, delay, dropouts, and recovery after someone closes the app.
+
+### Later · Browser calls
+
+Start with small WebRTC rooms that guests can join from an invite link. Use measured bandwidth and concurrent room capacity to set limits on room creation and joins before a wider release.
 
 ## License
 
