@@ -202,6 +202,10 @@ std::vector<std::optional<Participant>>::iterator RoomHost::findParticipant(cons
     });
 }
 
+int RoomHost::broadcastMessage(const std::string &message) {
+
+}
+
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {
     return  a.sin_addr.s_addr == b.sin_addr.s_addr &&
             a.sin_port == b.sin_port;

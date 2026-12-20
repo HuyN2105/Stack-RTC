@@ -15,14 +15,6 @@ namespace stack::net {
         };
     }
 
-    bool isValidParticipantName(std::string_view name) {
-        return !name.empty() && name.size() <= maxParticipantNameBytes &&
-               name.find_first_not_of(' ') != std::string_view::npos &&
-               std::ranges::none_of(name, [](unsigned char byte) {
-                   return byte < 0x20 || byte == 0x7f;
-               });
-    }
-
     std::vector<std::uint8_t> makeJoin(std::string_view name) {
         if (!isValidParticipantName(name)) {
             return {};
@@ -54,6 +46,39 @@ namespace stack::net {
             static_cast<std::uint8_t>(participantId >> 8), // high byte
             static_cast<std::uint8_t>(participantId & 0xFF) // low
         };
+    }
+
+    std::vector<uint8_t> makeVoicePacket(
+        const std::uint16_t speakerId,
+        const std::uint16_t sequence,
+        std::span<const std::uint8_t> opus
+        ) {
+
+        if (opus.empty() || opus.size() > maxVoicePayloadSize) {
+            return {};
+        }
+
+        std::vector<uint8_t> packet;
+
+        packet.push_back(PROTOCOL_VERSION);
+        packet.push_back(PacketType::VOICE);
+        packet.push_back(static_cast<std::uint8_t>(speakerId / 256));
+        packet.push_back(static_cast<std::uint8_t>(speakerId % 256));
+        packet.push_back(static_cast<std::uint8_t>(sequence / 256));
+        packet.push_back(static_cast<std::uint8_t>(sequence % 256));
+
+        packet.insert(packet.end(), opus.begin(), opus.end());
+        return packet;
+    }
+
+    // ################################################ //
+
+    bool isValidParticipantName(std::string_view name) {
+        return !name.empty() && name.size() <= maxParticipantNameBytes &&
+               name.find_first_not_of(' ') != std::string_view::npos &&
+               std::ranges::none_of(name, [](unsigned char byte) {
+                   return byte < 0x20 || byte == 0x7f;
+               });
     }
 
     bool isJoinPacket(std::span<const std::uint8_t> bytes) {
@@ -98,5 +123,24 @@ namespace stack::net {
         }
 
         return (static_cast<std::uint16_t>(bytes[2]) << 8) | bytes[3];
+    }
+
+    bool isVoicePacket(std::span<const std::uint8_t> bytes) {
+        return  bytes.size() <= voiceHeaderSize &&
+                bytes.size() > maxVoicePacketSize &&
+                bytes[0] == PROTOCOL_VERSION &&
+                bytes[1] == static_cast<std::uint8_t>(PacketType::VOICE);
+    }
+
+    std::optional<VoicePacketView> parseVoicePacket(std::span<const std::uint8_t> bytes) {
+        if (isVoicePacket(bytes)) {
+            return std::nullopt;
+        }
+
+        return VoicePacketView{
+            .speakerId = static_cast<std::uint16_t>(bytes[2] << 8 | bytes[3]),
+            .sequence = static_cast<std::uint8_t>(bytes[4] << 8 | bytes[5]),
+            .opus = bytes.subspan(voiceHeaderSize)
+        };
     }
 }
