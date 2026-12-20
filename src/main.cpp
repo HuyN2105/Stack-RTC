@@ -12,6 +12,7 @@
 
 #include "audio/audio_device.h"
 #include "audio/audio_codec.h"
+#include "audio/audio_queue.h"
 #include "net/room_client.h"
 #include "net/room_host.h"
 
@@ -27,8 +28,8 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
 
     std::vector<float> samples(durationSeconds * sampleRate * channels);
     std::vector<float> decodedSamples;
-    RecordBuffer recordBuffer{samples.data(), samples.size()};
-    RecordBuffer playbackBuffer;
+    AudioDevice::RecordBuffer recordBuffer{samples.data(), samples.size()};
+    AudioDevice::RecordBuffer playbackBuffer;
 
     AudioDevice device;
     AudioCodec codec;
@@ -51,14 +52,18 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
         return paBufferTooSmall;
     }
 
-    if (!codec.createEncoder(sampleRate, channels, OPUS_APPLICATION_VOIP) ||
-        !codec.createDecoder(sampleRate, channels)) {
-        logger::error("Could not initialize the Opus codec.");
+    if (const int error = codec.createEncoder(sampleRate, channels, OPUS_APPLICATION_VOIP);
+        error != OPUS_OK) {
+        logger::error("Opus encoder initialization failed: ", opus_strerror(error));
+        return paInternalError;
+    }
+    if (const int error = codec.createDecoder(sampleRate, channels); error != OPUS_OK) {
+        logger::error("Opus decoder initialization failed: ", opus_strerror(error));
         return paInternalError;
     }
 
-    std::array<unsigned char, 4000> packet;
-    std::array<float, blockSamples> decodedBlock;
+    std::array<unsigned char, 4000> packet{};
+    std::array<float, blockSamples> decodedBlock{};
     decodedSamples.reserve(recordBuffer.bufferSize);
 
     // Process complete 20 ms blocks directly from the interleaved recording.
@@ -154,7 +159,20 @@ static int runJoinTest(const std::string& address, std::string_view name) {
         return EXIT_FAILURE;
     }
 
-    RoomClient client;
+    AudioQueue playbackQueue;
+    AudioQueue captureQueue;
+    AudioDevice audio;
+    RoomClient client(captureQueue, playbackQueue);
+
+    if (const auto err = audio.openVoiceStream(Pa_GetDefaultInputDevice(), Pa_GetDefaultOutputDevice(), captureQueue, playbackQueue); err != paNoError) {
+        std::cerr << "Could not open voice playback: " << Pa_GetErrorText(err) << '\n';
+        return EXIT_FAILURE;
+    }
+    if (const auto err = audio.start(); err != paNoError) {
+        std::cerr << "Could not start audio playback: " << Pa_GetErrorText(err) << '\n';
+        return EXIT_FAILURE;
+    }
+
     if (const int err = client.init(); err != STACK_UDP_SUCCESS) {
         std::cerr << "Could not initialize the room client: " << err << '\n';
         return EXIT_FAILURE;
@@ -179,7 +197,19 @@ int main(int argc, char* argv[]) {
         return runHostTest();
     }
     if (argc <= 4 && mode == "join") {
-        return runJoinTest(argc >= 3 ? argv[2] : "127.0.0.1", argc == 4 ? argv[3] : "Guest");
+        if (const PaError err = Pa_Initialize(); err != paNoError) {
+            logger::error("PortAudio initialization failed: ", Pa_GetErrorText(err));
+            return EXIT_FAILURE;
+        }
+
+        const int joinResult = runJoinTest(argc >= 3 ? argv[2] : "127.0.0.1",
+                                          argc == 4 ? argv[3] : "Guest");
+
+        if (const PaError err = Pa_Terminate(); err != paNoError) {
+            logger::error("PortAudio terminate failed: ", Pa_GetErrorText(err));
+            return EXIT_FAILURE;
+        }
+        return joinResult;
     }
 
     std::cerr << "Usage: Stack_RTC [audio | host | join [host-ip [name]]]\n";

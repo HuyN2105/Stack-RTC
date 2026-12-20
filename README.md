@@ -12,9 +12,9 @@ Stack is a group voice chat app in development for friends who want to get into 
 
 ### How a LAN call will work
 
-PortAudio captures microphone samples and plays audio through the selected output device. The client will collect the samples into short blocks, compress them with Opus, and send them to the host over UDP. The host will forward each speaker’s compressed packets to the other participants.
+PortAudio captures stereo microphone samples and reads from a playback queue in the same audio callback. A separate send thread takes 20 ms blocks from the capture queue, encodes them with Opus, and sends the packets over UDP. The host attaches the speaker’s participant ID, preserves the packet’s sequence number, and relays it to everyone else in the room.
 
-Each listener will keep a separate decoder and jitter buffer for each remote speaker. The jitter buffer holds packets briefly so that minor variations in arrival time don’t interrupt playback. When a packet misses its playback deadline, the decoder can fill in the gap and the other speakers can keep playing. The client mixes the decoded voices into one stream for the listener’s headphones.
+For group playback, each listener will keep a separate Opus decoder and jitter buffer for each remote speaker. The jitter buffer gives late packets a short window to arrive before playback. If a packet misses its deadline, the decoder can fill in the gap for that speaker. The client will mix the decoded voices into one stream for the listener’s headphones.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stack-lan-group-call-dark.png">
@@ -25,12 +25,38 @@ Each listener will keep a separate decoder and jitter buffer for each remote spe
 
 ### Current status
 
-The C++ prototype records stereo microphone audio with PortAudio, encodes and decodes it through Opus in 20 ms blocks, and plays the decoded recording locally. The UDP host already supports joining with a display name, leaving, heartbeats, and reusing participant IDs after a timeout. The next milestone is to forward numbered test packets between three clients.
+The Windows prototype has a local Opus record-and-playback test and a live capture-to-playback path over UDP. Clients join with a display name and wait for the host to confirm the join before sending voice. The host tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. The receive thread currently decodes packets as they arrive using one decoder and queues the resulting audio for playback.
+
+The next milestone is to verify live audio between two PCs, then test a three-person call with overlapping speech. The `host` command currently starts the relay. To speak and listen on the hosting PC, run `join` in a second terminal.
+
+### Try the Windows prototype
+
+Build with CMake 4.3 or newer, Ninja, and a 64-bit MinGW toolchain, such as the one bundled with CLion. Use a terminal where those tools are on `PATH`.
+
+```powershell
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+From the repository root, start the room in one terminal and join it from another. The relay uses UDP port `43872` by default, and `join` uses the default Windows microphone and output device.
+
+```powershell
+# Host terminal
+.\build\Stack_RTC.exe host
+
+# Client terminal on the hosting PC
+.\build\Stack_RTC.exe join 127.0.0.1 "P1"
+
+# Client terminal on another PC, using the host's LAN IPv4 address
+.\build\Stack_RTC.exe join 192.168.1.50 "P2"
+```
+
+Replace `192.168.1.50` with the host’s address. Wait for the join confirmation, then press Enter when you want to leave. To test the microphone and codec locally, run `.\build\Stack_RTC.exe audio`.
 
 ## Repository layout
 
 - `src/` contains the application entry point and implementation files.
-- `include/` contains project headers. Audio headers and implementations both live under an `audio/` subdirectory.
+- `include/` contains project headers. Audio and networking code use matching `audio/` and `net/` subdirectories under `src/` and `include/`.
 - `third_party/` contains the Opus and PortAudio headers and static libraries used by CMake.
 - `docs/` contains the group-call diagram and other documentation assets.
 
@@ -38,18 +64,17 @@ The `build/` directory and the dependency source trees under `external_files/` a
 
 ## Roadmap
 
-![Stack roadmap. Local stereo audio is done. The UDP room prototype is next, followed by recorded and live LAN voice, a three-person call, café testing, a WebRTC browser version, and a public beta.](docs/stack-roadmap.png)
+![Stack roadmap from local stereo audio and UDP rooms through live LAN calls, café testing, and a WebRTC browser version.](docs/stack-roadmap.png)
 
 ### First release · Windows LAN alpha
 
 The goal is for three friends to start a call on the same network, with the host able to speak and listen. A console interface is enough for this release.
 
-1. **Finish UDP forwarding.** Send numbered test packets through the host. With three clients connected, verify that a packet reaches the other two and the sender receives no copy. Check graceful leave, forced close, and rejoining while the other clients keep their IDs.
-2. **Play recorded voice on a second PC.** Send one Opus packet every 20 ms. Preserve its sequence number and have the host attach the sender ID. Compare the receiver’s playback with the local Opus test.
-3. **Make a live two-way call.** Queue microphone samples for encoding and keep playback running as packets arrive. Test that each person can speak while hearing the other, including when a packet arrives late or goes missing.
-4. **Get three people talking.** Make the host command start the relay and join it as a local client. Give each speaker a separate jitter buffer and decoder. Have P1 and P2 talk at the same time while P3 listens, then have one speaker leave and rejoin during the call.
-5. **Make rooms easy to find and use.** Add room names and LAN discovery, with manual IP and port entry as a fallback. Add headset selection, mute, and push-to-talk. Test that discovery lists rooms without joining them.
-6. **Package and test the alpha.** Try the Windows build on a PC without the development toolchain. Include quick-start commands and troubleshooting for device selection and LAN connectivity. Play a match together at a café and check joining, delay, dropouts, and recovery after someone closes the app.
+1. **Verify live voice on two PCs.** Use headsets and check that both people can speak and listen at the same time. Check for sender echo and compare playback with the local Opus test.
+2. **Handle timing and mix multiple speakers.** Give each remote speaker a decoder and a jitter buffer. Use sequence numbers to handle late or missing packets and mix the voices before playback. Have P1 and P2 speak at the same time while P3 listens.
+3. **Let the host join in one step.** Start the relay and join it as a local client from the same command. Test graceful leave, forced close, and rejoining while other participants keep talking.
+4. **Make rooms easy to find and use.** Add room names and LAN discovery, with manual IP and port entry as a fallback. Add headset selection, mute, and push-to-talk. Test that discovery lists rooms without joining them.
+5. **Package and test the alpha.** Try the Windows build on a PC without the development toolchain. Play a match together at a café and check joining, delay, dropouts, and recovery after someone closes the app.
 
 ### Later · Browser calls
 

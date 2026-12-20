@@ -225,7 +225,7 @@ int RoomHost::handleVoicePacket(const sockaddr_in& sender, std::span<const std::
 
     int result = STACK_UDP_SUCCESS;
     for (const auto &participant : participants) {
-        if (!participant && sameEndpoint(participant->endpoint, sender)) {
+        if (!participant || sameEndpoint(participant->endpoint, sender)) {
             continue;
         }
 

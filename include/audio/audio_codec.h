@@ -16,6 +16,8 @@
 
 class AudioCodec {
 public:
+    static constexpr unsigned int framesPerPacket = 960;
+
     AudioCodec() = default;
     ~AudioCodec();
 
@@ -23,8 +25,8 @@ public:
 
     AudioCodec& operator=(const AudioCodec&) = delete;
 
-    bool createEncoder(int sampleRate, int channels, int application);
-    bool createDecoder(int sampleRate, int channels);
+    [[nodiscard]] int createEncoder(int sampleRate, int channels, int application = OPUS_APPLICATION_VOIP);
+    [[nodiscard]] int createDecoder(int sampleRate, int channels);
 
     [[nodiscard]] int encode(const float *input, int frameSize, unsigned char *output, int maxOutputBytes) const;
     [[nodiscard]] int decode(const unsigned char* input, int inputBytes, float* output, int frameSize) const;

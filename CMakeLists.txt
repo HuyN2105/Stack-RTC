@@ -38,6 +38,7 @@ add_executable(Stack_RTC
         include/net/room_client.h
         include/net/room_host.h
         include/audio/audio_queue.h
+        src/audio/audio_queue.cpp
 )
 
 target_include_directories(Stack_RTC

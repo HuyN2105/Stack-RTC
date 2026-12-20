@@ -17,16 +17,18 @@
 #include <portaudio/portaudio.h>
 #include <algorithm>
 #include <cstring>
-
-struct RecordBuffer {
-    float* recordBuffer = nullptr;
-    std::size_t capacity = 0; // Capacity in interleaved samples.
-    std::size_t bufferSize = 0;
-    std::size_t playbackIndex = 0;
-};
+#include "portaudio/portaudio.h"
+#include "utils/logger.hpp"
+#include "audio/audio_queue.h"
 
 class AudioDevice {
     public:
+    struct RecordBuffer {
+        float* recordBuffer = nullptr;
+        std::size_t capacity = 0; // Capacity in interleaved samples.
+        std::size_t bufferSize = 0;
+        std::size_t playbackIndex = 0;
+    };
 
     static constexpr unsigned int sampleRate = SAMPLE_RATE;
     static constexpr unsigned int channels = 2;
@@ -46,14 +48,22 @@ class AudioDevice {
     [[nodiscard]] PaError stopRecord() const;
     PaError playRecord(PaDeviceIndex outputDevice, RecordBuffer* buffer);
 
+    PaError openVoiceStream(PaDeviceIndex inputDevice, PaDeviceIndex outputDevice, AudioQueue &captureQueue, AudioQueue &playbackQueue);
+
     static PaError stereoToMono(const RecordBuffer* stereoBuffer, RecordBuffer* monoBuffer);
-
-    // PaError openStream(PaDeviceIndex inputDevice, PaDeviceIndex outputDevice, PaStreamCallback* callback, void* userData);
-    // [[nodiscard]] PaError startStream() const;
-    // [[nodiscard]] PaError stopStream() const;
-
 private:
     PaStream* stream_ = nullptr;
+
+    struct VoiceStreamData {
+        AudioQueue* capture;
+        AudioQueue* playback;
+    };
+    VoiceStreamData voiceStreamData_{};
+
+    static int voiceStreamCallback(
+        const void* inputBuffer, void* outputBuffer, unsigned long frameCount,
+        const PaStreamCallbackTimeInfo* timeInfo, PaStreamCallbackFlags statusFlags,
+        void* userData);
 };
 
 #endif //STACK_RTC_AUDIO_DEVICE_H

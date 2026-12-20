@@ -11,6 +11,8 @@
 #define STACK_UDP_BIND_ERROR (-2)
 #define STACK_UDP_WINSOCK_ERROR (-3)
 #define STACK_UDP_BUFFER_ERROR (-4)
+#define STACK_UDP_VOICE_PACKET_ERROR (-5)
+#define STACK_UDP_CODEC_ERROR (-6)
 
 #define STACK_WINSOCK_ERROR WSAGetLastError()
 
@@ -33,9 +35,15 @@
 #include <chrono>
 #include <syncstream>
 
+#include "audio/audio_queue.h"
+#include "audio/audio_codec.h"
+#include "audio/audio_device.h"
+
 class RoomClient {
 public:
-    RoomClient() = default;
+    explicit RoomClient(AudioQueue& captureQueue, AudioQueue& playbackQueue)
+    : captureQueue_(captureQueue), playbackQueue_(playbackQueue) {}
+
     ~RoomClient();
 
     int init();
@@ -50,12 +58,22 @@ private:
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
 
-    [[nodiscard]] int broadcastMessagePacket(const std::uint8_t* data, std::size_t size);
-    [[nodiscard]] int receiveMessagePacket(const std::uint8_t* data, std::size_t size);
-    [[nodiscard]] int receiveVoicePacket(std::span<const std::uint8_t> bytes);
-    [[nodiscard]] int broadcastVoicePacket(const std::uint8_t* data, std::size_t size);
+    std::atomic<bool> joinConfirmed_{false};
 
-    [[nodiscard]] int clientLoop(const std::stop_token& stopToken, std::string_view name);
-    std::jthread receiverThread_;
+    [[nodiscard]] int handleMessagePacket(const std::uint8_t* data, std::size_t size);
+    [[nodiscard]] int sendMessagePacket(const std::uint8_t* data, std::size_t size);
+    [[nodiscard]] int handleVoicePacket(std::span<const std::uint8_t> bytes) const;
+
+    [[nodiscard]] int voiceSendLoop(const std::stop_token& stopToken);
+    [[nodiscard]] int sendVoicePacket(std::span<const uint8_t> opusBytes, std::uint16_t sequence) const;
+    std::jthread voiceSendThread_;
+
+    AudioQueue& captureQueue_;
+    AudioQueue& playbackQueue_;
+    AudioCodec encoder_;
+    AudioCodec decoder_;
+
+    [[nodiscard]] int clientLoop(const std::stop_token &stopToken, std::string_view name);
+    std::jthread clientThread_;
 };
 #endif //STACK_RTC_ROOM_CLIENT_H

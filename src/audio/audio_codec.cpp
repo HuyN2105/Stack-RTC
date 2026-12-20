@@ -21,28 +21,24 @@ AudioCodec::~AudioCodec() {
     }
 }
 
-bool AudioCodec::createEncoder(const int sampleRate, const int channels, const int application) {
-    if (!encoder_) {
-        int err;
-        encoder_ = opus_encoder_create(sampleRate, channels, application, &err);
-        if (err != OPUS_OK) {
-            encoder_ = nullptr;
-            return false;
-        }
+int AudioCodec::createEncoder(const int sampleRate, const int channels, const int application) {
+    if (encoder_) {
+        return OPUS_OK;
     }
-    return true;
+
+    int error = OPUS_OK;
+    encoder_ = opus_encoder_create(sampleRate, channels, application, &error);
+    return error;
 }
 
-bool AudioCodec::createDecoder(const int sampleRate, const int channels) {
-    if (!decoder_) {
-        int err;
-        decoder_ = opus_decoder_create(sampleRate, channels, &err);
-        if (err != OPUS_OK) {
-            decoder_ = nullptr;
-            return false;
-        }
+int AudioCodec::createDecoder(const int sampleRate, const int channels) {
+    if (decoder_) {
+        return OPUS_OK;
     }
-    return true;
+
+    int error = OPUS_OK;
+    decoder_ = opus_decoder_create(sampleRate, channels, &error);
+    return error;
 }
 
 int AudioCodec::encode(const float *input, int framesPerBuffer, unsigned char *output, int maxOutputBytes) const {

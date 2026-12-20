@@ -3,8 +3,6 @@
 //
 
 #include <audio/audio_device.h>
-#include "portaudio/portaudio.h"
-#include "utils/logger.hpp"
 
 namespace {
     constexpr auto channels = AudioDevice::channels;
@@ -37,7 +35,7 @@ namespace {
         const auto* in = static_cast<const float *>(input);
         auto* out = static_cast<float *>(output);
 
-        auto& recording = *static_cast<RecordBuffer*>(buffer);
+        auto& recording = *static_cast<AudioDevice::RecordBuffer*>(buffer);
         const auto sampleCount = static_cast<std::size_t>(frameCount) * channels;
         const auto samplesToWrite = std::min(sampleCount, recording.capacity - recording.bufferSize);
         auto* destination = recording.recordBuffer + recording.bufferSize;
@@ -62,13 +60,23 @@ namespace {
                        void* buffer) {
         auto* out = static_cast<float *>(output);
 
-        auto& recording = *static_cast<RecordBuffer*>(buffer);
+        auto& recording = *static_cast<AudioDevice::RecordBuffer*>(buffer);
         const auto sampleCount = static_cast<std::size_t>(frameCount) * channels;
         const auto samplesToRead = std::min(sampleCount, recording.bufferSize - recording.playbackIndex);
         std::copy_n(recording.recordBuffer + recording.playbackIndex, samplesToRead, out);
         std::fill_n(out + samplesToRead, sampleCount - samplesToRead, 0.0f);
         recording.playbackIndex += samplesToRead;
 
+        return paContinue;
+    }
+
+    int voicePlaybackCallback(
+    const void*, void* output, unsigned long frameCount,
+    const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
+    {
+        auto& queue = *static_cast<AudioQueue*>(userData);
+        auto* samples = static_cast<float*>(output);
+        queue.popInto({samples, frameCount * AudioDevice::channels});
         return paContinue;
     }
 }
@@ -187,13 +195,13 @@ PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *
     }
 
     buffer->playbackIndex = 0;
-    PaStreamParameters outputDeviceParameters = {};
-
-    outputDeviceParameters.channelCount = channels;
-    outputDeviceParameters.device = outputDevice;
-    outputDeviceParameters.sampleFormat = paFloat32;
-    outputDeviceParameters.suggestedLatency = outputDeviceInfo->defaultLowOutputLatency;
-    outputDeviceParameters.hostApiSpecificStreamInfo = nullptr;
+    const PaStreamParameters outputDeviceParameters = {
+        .device = outputDevice,
+        .channelCount = channels,
+        .sampleFormat = paFloat32,
+        .suggestedLatency = outputDeviceInfo->defaultLowOutputLatency,
+        .hostApiSpecificStreamInfo = nullptr,
+    };
 
     return Pa_OpenStream(&stream_,
                 nullptr,
@@ -203,7 +211,71 @@ PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *
                 paNoFlag,
                 recordPlaybackCallBack,
                 buffer);
-};
+}
+
+PaError AudioDevice::openVoiceStream(const PaDeviceIndex inputDevice, const PaDeviceIndex outputDevice, AudioQueue& captureQueue, AudioQueue& playbackQueue) {
+    const auto* outputDeviceInfo = Pa_GetDeviceInfo(outputDevice);
+    const auto* inputDeviceInfo = Pa_GetDeviceInfo(inputDevice);
+    if (!outputDeviceInfo || !inputDeviceInfo)
+        return paInvalidDevice;
+
+    if (stream_) {
+        if (!Pa_IsStreamStopped(stream_)) {
+            Pa_StopStream(stream_);
+        }
+        Pa_CloseStream(stream_);
+        stream_ = nullptr;
+    }
+
+    const PaStreamParameters outputDeviceParameters = {
+        .device = outputDevice,
+        .channelCount = channels,
+        .sampleFormat = paFloat32,
+        .suggestedLatency = outputDeviceInfo->defaultLowOutputLatency,
+        .hostApiSpecificStreamInfo = nullptr,
+    };
+
+    const PaStreamParameters inputDeviceParameters = {
+        .device = inputDevice,
+        .channelCount = channels,
+        .sampleFormat = paFloat32,
+        .suggestedLatency = inputDeviceInfo->defaultLowOutputLatency,
+        .hostApiSpecificStreamInfo = nullptr,
+    };
+
+    voiceStreamData_ = {&captureQueue, &playbackQueue};
+
+    return Pa_OpenStream(
+        &stream_,
+        &inputDeviceParameters,
+        &outputDeviceParameters,
+        sampleRate,
+        FRAMES_PER_BUFFER,
+        paNoFlag,
+        voiceStreamCallback,
+        &voiceStreamData_
+        );
+}
+
+int AudioDevice::voiceStreamCallback(
+    const void* input, void* output, unsigned long frameCount,
+    const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
+{
+    const auto&[capture, playback] = *static_cast<VoiceStreamData*>(userData);
+    const auto sampleCount = static_cast<size_t>(frameCount) * channels;
+
+    if (input) {
+        capture->tryPush({
+            static_cast<const float*>(input), sampleCount
+        });
+    }
+
+    playback->popInto({
+        static_cast<float*>(output), sampleCount
+    });
+
+    return paContinue;
+}
 
 PaError AudioDevice::stereoToMono(const RecordBuffer *stereoBuffer, RecordBuffer *monoBuffer) {
     const auto* stereoData = static_cast<float *>(stereoBuffer->recordBuffer);

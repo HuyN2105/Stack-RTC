@@ -32,7 +32,7 @@ int RoomClient::init() {
 }
 
 int RoomClient::connectToHost(const std::string &hostAddress, int port, std::string_view name) {
-    if (UDPSocket == INVALID_SOCKET || receiverThread_.joinable()) {
+    if (UDPSocket == INVALID_SOCKET || clientThread_.joinable()) {
         return STACK_UDP_SOCKET_ERROR;
     }
 
@@ -49,6 +49,19 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
         return STACK_UDP_SOCKET_ERROR;
     }
 
+    if (const int error = decoder_.createDecoder(AudioDevice::sampleRate, AudioDevice::channels);
+        error != OPUS_OK) {
+        std::cerr << "Opus decoder initialization failed: " << opus_strerror(error) << '\n';
+        disconnect();
+        return STACK_UDP_CODEC_ERROR;
+    }
+    if (const int error = encoder_.createEncoder(AudioDevice::sampleRate, AudioDevice::channels);
+        error != OPUS_OK) {
+        std::cerr << "Opus encoder initialization failed: " << opus_strerror(error) << '\n';
+        disconnect();
+        return STACK_UDP_CODEC_ERROR;
+    }
+
     if (connect(UDPSocket, reinterpret_cast<const sockaddr*>(&serverAddress),
         sizeof(serverAddress)) == SOCKET_ERROR ||
         sendBuffer(joinPacket) != STACK_UDP_SUCCESS)
@@ -57,7 +70,15 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
         return STACK_UDP_SOCKET_ERROR;
     }
 
-    receiverThread_ = std::jthread([this, displayName = std::string(name)](const std::stop_token& stopToken) {
+    joinConfirmed_.store(false);
+
+    voiceSendThread_ = std::jthread([this](const std::stop_token& stopToken) {
+        if (const int err = voiceSendLoop(stopToken); err != STACK_UDP_SUCCESS) {
+            std::cerr << "Error in voice send loop: " << err << std::endl;
+        }
+    });
+
+    clientThread_ = std::jthread([this, displayName = std::string(name)](const std::stop_token& stopToken) {
         if (const int err = clientLoop(stopToken, displayName); err != STACK_UDP_SUCCESS) {
             std::cerr << "Error in receive loop: " << err << std::endl;
         }
@@ -71,9 +92,18 @@ int RoomClient::disconnect() {
         return STACK_UDP_SUCCESS;
     }
 
-    if (receiverThread_.joinable()) {
-        receiverThread_.request_stop();
-        receiverThread_.join();
+    const bool joinWasSent = clientThread_.joinable();
+
+    voiceSendThread_.request_stop();
+    clientThread_.request_stop();
+
+    if (voiceSendThread_.joinable()) {
+        voiceSendThread_.join();
+    }
+    if (clientThread_.joinable()) {
+        clientThread_.join();
+    }
+    if (joinWasSent) {
         sendBuffer(stack::net::makeLeave());
     }
 
@@ -83,7 +113,7 @@ int RoomClient::disconnect() {
     return STACK_UDP_SUCCESS;
 }
 
-int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
+int RoomClient::sendBuffer(const std::span<const std::uint8_t> bytes) const {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
         bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
@@ -97,7 +127,7 @@ int RoomClient::sendBuffer(std::span<const std::uint8_t> bytes) const {
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
-int RoomClient::receiveVoicePacket(std::span<const std::uint8_t> bytes) {
+int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) const {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
         bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
@@ -105,8 +135,66 @@ int RoomClient::receiveVoicePacket(std::span<const std::uint8_t> bytes) {
         return STACK_UDP_BUFFER_ERROR;
     }
 
-    
+    const auto voice = stack::net::parseVoicePacket(bytes);
+    if (!voice || voice->speakerId == 0) {
+        return STACK_UDP_SUCCESS; // Drop datagram and keep listening
+    }
 
+    constexpr int framesPerPacket = AudioCodec::framesPerPacket;
+    constexpr auto channels = AudioDevice::channels;
+    std::array<float, framesPerPacket * channels> pcm{};
+
+    const int frames = decoder_.decode(
+        voice->opus.data(), static_cast<int>(voice->opus.size()),
+        pcm.data(), framesPerPacket
+    );
+    if (frames == framesPerPacket) {
+        playbackQueue_.tryPush(pcm);
+    }
+
+    return STACK_UDP_SUCCESS;
+}
+
+int RoomClient::voiceSendLoop(const std::stop_token& stopToken) {
+    constexpr int framesPerPacket = AudioCodec::framesPerPacket;
+    std::array<float, framesPerPacket * AudioDevice::channels> pcm{};
+    std::array<uint8_t, stack::net::maxVoicePayloadSize> opus{};
+    std::uint16_t sequence = 0;
+
+    while (!stopToken.stop_requested()) {
+        if (!joinConfirmed_.load() || !captureQueue_.tryPopExact(pcm)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            continue;
+        }
+
+        const int bytes = encoder_.encode(
+            pcm.data(), framesPerPacket,
+            opus.data(), static_cast<int>(opus.size())
+        );
+
+        if (bytes < 0) {
+            std::cerr << "Opus encode failed: " << opus_strerror(bytes) << '\n';
+            return STACK_UDP_CODEC_ERROR;
+        }
+
+        const auto payload = std::span<uint8_t>(opus.data(), static_cast<size_t>(bytes));
+        if (const int err = sendVoicePacket(payload, sequence);
+            err != STACK_UDP_SUCCESS) {
+            return err;
+        }
+
+        sequence++;
+    }
+
+    return STACK_UDP_SUCCESS;
+}
+
+int RoomClient::sendVoicePacket(const std::span<const uint8_t> opusBytes, const std::uint16_t sequence) const {
+    const auto packet = stack::net::makeVoicePacket(0, sequence, opusBytes);
+    if (!packet.data()) {
+        return STACK_UDP_SUCCESS;
+    }
+    return sendBuffer(packet);
 }
 
 int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view name) {
@@ -146,7 +234,7 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
             return error;
         }
 
-        std::span<const uint8_t> packet{
+        const std::span<const uint8_t> packet{
             buffer.data(),
             static_cast<size_t>(bytes)
         };
@@ -156,8 +244,9 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
         if (const auto id = stack::net::parseJoinAck(packet); id && !nextHeartbeat) {
             std::osyncstream(std::cout) << "Joined as " << name << " (P" << *id << ')' << std::endl;
             nextHeartbeat = std::chrono::steady_clock::now() + heartbeatInterval;
+            joinConfirmed_.store(true);
         } else if (stack::net::isVoicePacket(packet)) {
-            err = receiveVoicePacket(packet);
+            err = handleVoicePacket(packet);
         }
 
         if (err != STACK_UDP_SUCCESS) {
