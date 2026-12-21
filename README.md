@@ -100,7 +100,7 @@ Start with small WebRTC rooms that guests can join from an invite link. Use meas
 
 ## Feedback
 
-I maintain Stack as a personal learning project. I welcome [bug reports and feature ideas](https://github.com/HuyN2105/Stack-RTC/issues/new/choose). I’m developing the code and documentation myself and don’t accept pull requests or patches. Please read the [feedback guidelines](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
+I maintain Stack as a personal learning project. I welcome bug reports and suggestions through GitHub Issues. See the [issue forms](https://github.com/HuyN2105/Stack-RTC/issues/new/choose), [feedback guidelines](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
