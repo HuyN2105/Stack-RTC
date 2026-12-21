@@ -62,7 +62,7 @@ The `build/` directory and the dependency source trees under `external_files/` a
 
 ## Roadmap
 
-<img src="docs/stack-roadmap.png" width="680" alt="Stack roadmap. Arrows connect the completed local stereo audio, UDP rooms, and live voice over LAN milestones to three-person calls, followed by host and join, LAN discovery, the Windows LAN alpha, and browser calls.">
+<img src="docs/stack-roadmap.png" width="680" alt="Stack roadmap. Local stereo audio, UDP rooms and live LAN voice are complete. Three-person calls come next, followed by one-step hosting, LAN discovery and the Windows LAN alpha. The desktop app will cover hosting, discovery, optional room passwords, display names, call controls and audio settings. Spatial rooms, audio tools and browser calls follow.">
 
 ### First release · Windows LAN alpha
 
@@ -73,7 +73,28 @@ The goal is for three friends to start a call on the same network, with the host
 3. **LAN discovery.** List named rooms on the network and keep manual IP and port entry available. Add headset selection, mute, and push-to-talk.
 4. **Windows LAN alpha.** Test the packaged app on a PC without the development toolchain. Play a match at a café and check joining, delay, dropouts, and recovery after someone closes the app.
 
-### Later · Browser calls
+### Desktop app
+
+After the console alpha, I want friends to be able to set up a call, play a match and leave without opening a terminal.
+
+- **Lobby.** Pick a display name, scan for LAN rooms or join by address. See how many seats are free and which rooms require a password.
+- **Host a room.** Name the room, set a player limit and choose an optional password. Copy the join address to share with friends, lock the room once everyone arrives or end the call for everyone.
+- **In a call.** See who’s connected, mute your mic, toggle push-to-talk, adjust each friend’s volume or leave. Stack’s two sound rays will light up beside everyone speaking, even when voices overlap.
+- **Settings.** Choose a microphone and headphones, test both devices, set input and output levels and assign keyboard shortcuts. On a shared café PC, choose whether to save preferences for next time.
+
+### Spatial voice rooms
+
+I want to give us the seats we couldn’t get at the café. Each player can pick a seat at a virtual table and invite a friend to **pull up a chair**. The host can suggest a different seat, and the player can accept or decline.
+
+Each listener’s PC will pan voices and adjust their volume based on where people sit. In match mode, voices stay close in volume so a distant teammate’s callout is easy to hear. In café mode, moving closer to a group brings that conversation forward.
+
+### Audio tools
+
+- **Spectrum and EQ.** See which frequencies are loud right now and adjust the microphone or headphone sound independently.
+- **Live spectrogram.** Watch frequencies change over time. A steady fan tone leaves a horizontal line, while a key tap can leave a short vertical streak.
+- **Café soundcheck.** Record a short local mic preview before joining. Compare the same phrase with noise suppression on and off at matched loudness, then discard the preview.
+
+### Browser calls
 
 Start with small WebRTC rooms that guests can join from an invite link. Use measured bandwidth and concurrent room capacity to set limits on room creation and joins before a wider release.
 
