@@ -1,0 +1,23 @@
+Stack License
+
+Copyright © 2026 HuyN. All rights reserved except as granted below.
+
+You may read and study Stack's original source code. You may download and
+copy it as needed to build and run the unmodified application for your
+own use, free of charge. You may also install and run unmodified builds
+published by the author free of charge.
+
+You need prior written permission from the copyright holder to modify
+Stack, distribute copies of its source or binaries, or incorporate any
+part of its original code or artwork into another application. This
+applies to both free and paid applications.
+
+These terms apply to the version of Stack distributed with this license.
+They do not limit rights granted by applicable law or the rights to view
+and fork this repository on GitHub under GitHub's Terms of Service.
+
+Third-party components retain their own licenses. See third_party/opus/COPYING
+and third_party/portaudio/LICENSE.txt.
+
+Stack is provided as is, without warranty of any kind, to the extent
+permitted by applicable law.

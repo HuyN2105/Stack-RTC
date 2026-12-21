@@ -1,0 +1,18 @@
+name: Feature idea
+description: Suggest a change that would make Stack easier to use.
+title: "[Idea] "
+body:
+  - type: textarea
+    id: situation
+    attributes:
+      label: What were you trying to do?
+      description: Describe the situation and what made it difficult.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How would you like Stack to work?
+      description: A short example is enough. Please leave out patches and implementation code.
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+name: Bug report
+description: Report a problem building Stack, joining a room or using voice chat.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Remove passwords, private addresses and personal details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Include what you expected. For voice problems, describe who heard whom.
+      placeholder: P1 could hear P2, but P2 heard silence after P1 rejoined.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I reproduce it?
+      description: List the steps and mention how often the problem happens.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: What was your setup?
+      description: Include the Stack version or commit, Windows version, number of PCs and participants, and audio devices if relevant.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant error messages
+      description: Paste only the lines needed to understand the problem.
+      render: text

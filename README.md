@@ -98,8 +98,12 @@ Each listener’s PC will pan voices and adjust their volume based on where peop
 
 Start with small WebRTC rooms that guests can join from an invite link. Use measured bandwidth and concurrent room capacity to set limits on room creation and joins before a wider release.
 
+## Feedback
+
+I maintain Stack as a personal learning project. I welcome [bug reports and feature ideas](https://github.com/HuyN2105/Stack-RTC/issues/new/choose). I’m developing the code and documentation myself and don’t accept pull requests or patches. Please read the [feedback guidelines](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
-Stack’s original code is shared here to document my learning. I haven’t granted a general license to reuse or redistribute that code. GitHub’s terms apply to viewing and forking the repository on GitHub.
+Stack is free to build and run under the [Stack license](LICENSE). I publish the source so people can follow my DSP learning journey. You need my written permission to modify or redistribute Stack or reuse its code in another app, including a free one.
 
 The bundled libraries are available under their own licenses. See [Opus](third_party/opus/COPYING) and [PortAudio](third_party/portaudio/LICENSE.txt).
