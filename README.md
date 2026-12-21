@@ -51,6 +51,16 @@ From the repository root, start the room in one terminal and join it from anothe
 
 Replace `192.168.1.50` with the host’s address. Wait for the join confirmation, then press Enter when you want to leave. To test the microphone and codec locally, run `.\build\Stack_RTC.exe audio`.
 
+## Tests
+
+Run the tests from the repository root after configuring and building.
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+The tests cover packet parsing, audio queue behavior, an Opus round trip with a synthetic tone and UDP voice relay on localhost. They run without an audio device or a second PC.
+
 ## Repository layout
 
 - `src/` contains the application entry point and implementation files.
