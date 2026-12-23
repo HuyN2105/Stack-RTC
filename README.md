@@ -15,52 +15,50 @@ Stack is an account-free voice chat app for friends playing on the same local ne
 The prototype already relays live voice over LAN. This flow follows one speaker’s audio from P1’s microphone to P2’s headphones. The same path runs in the opposite direction when P2 talks.
 
 ```mermaid
-flowchart TD
-    subgraph sender ["P1 · Sending client"]
-        mic["Microphone"] --> capture["PortAudio callback<br/>Queue stereo PCM"]
-        capture --> encode["Voice send thread<br/>Encode one 20 ms block with Opus"]
-    end
+flowchart LR
+    send("<b>P1 · Capture</b><br/>PortAudio → PCM queue<br/>Encode 20 ms with Opus")
+    relay("<b>Room host · Relay</b><br/>Attach the speaker ID<br/>Forward to other clients")
+    play("<b>P2 · Playback</b><br/>Decode Opus to stereo PCM<br/>Queue PCM for PortAudio")
 
-    encode -->|UDP voice packet| relay["Room host<br/>Stamp speaker ID and relay to the other clients"]
+    send -->|UDP| relay -->|UDP| play
 
-    subgraph listener ["P2 · Listening client"]
-        decode["Receive thread<br/>Decode Opus to stereo PCM"] --> queue["Playback queue<br/>Wait for two blocks at startup or after a gap"]
-        queue --> playback["PortAudio callback<br/>Read PCM for output"]
-        playback --> headphones["Headphones"]
-    end
-
-    relay -->|UDP voice packet| decode
-
-    classDef audio fill:#102e2b,stroke:#5bcea3,color:#f0fff8
-    classDef network fill:#202e4d,stroke:#84a8f0,color:#f4f7ff
-    class mic,capture,encode,decode,queue,playback,headphones audio
+    classDef audio fill:#123632,stroke:#66e2b4,color:#effff8,stroke-width:2px
+    classDef network fill:#182942,stroke:#8baef5,color:#f0f5ff,stroke-width:2px
+    class send,play audio
     class relay network
+    linkStyle default stroke:#7c93ad,stroke-width:2px
 ```
 
-The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. When forwarding audio, it preserves the sender’s sequence number and skips the sender.
+The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. When forwarding audio, it preserves the sender’s sequence number and skips the sender. Playback waits for two decoded blocks at startup or after the queue runs dry.
 
 #### Next milestone · Three people talking
 
 The prototype currently uses one Opus decoder per client. For overlapping speech, each listener will keep a jitter buffer and decoder for each remote speaker. The jitter buffer gives reordered packets time to arrive. If a packet misses its playback deadline, Opus can fill that speaker’s gap while the other voices keep playing.
 
 ```mermaid
-flowchart TD
-    p1["P1 sends Opus voice"] --> relay["Room host relays both streams"]
-    p2["P2 sends Opus voice"] --> relay
+flowchart LR
+    p1(["P1 speaks"]) --> relay("<b>Room host</b><br/>Relay each Opus stream")
+    p2(["P2 speaks"]) --> relay
 
     subgraph listener ["P3 · Listening client"]
-        s1["P1 jitter buffer and Opus decoder"] --> mix["Mix PCM on P3's playback schedule"]
-        s2["P2 jitter buffer and Opus decoder"] --> mix
-        mix --> output["One 20 ms stereo block<br/>Playback queue → PortAudio → headphones"]
+        s1("<b>P1 stream</b><br/>Buffer → Opus decode") --> mix
+        s2("<b>P2 stream</b><br/>Buffer → Opus decode") --> mix
+        mix("<b>Mix and play</b><br/>Sum the decoded PCM<br/>One 20 ms stereo block")
     end
 
-    relay -->|P1 speaker ID| s1
-    relay -->|P2 speaker ID| s2
+    relay --> s1
+    relay --> s2
 
-    classDef audio fill:#102e2b,stroke:#5bcea3,color:#f0fff8
-    classDef network fill:#202e4d,stroke:#84a8f0,color:#f4f7ff
-    class p1,p2,s1,s2,mix,output audio
+    classDef first fill:#123632,stroke:#66e2b4,color:#effff8
+    classDef second fill:#282342,stroke:#bcabff,color:#f7f2ff
+    classDef network fill:#182942,stroke:#8baef5,color:#f0f5ff
+    classDef output fill:#123632,stroke:#66e2b4,color:#effff8,stroke-width:2px
+    class p1,s1 first
+    class p2,s2 second
     class relay network
+    class mix output
+    style listener fill:#10192a,stroke:#526685,color:#e2eafe
+    linkStyle default stroke:#7c93ad,stroke-width:2px
 ```
 
 ### Try the Windows prototype
@@ -102,13 +100,44 @@ The tests cover packet parsing, audio queue behavior, an Opus round trip with a 
 - `src/` contains the application entry point and implementation files.
 - `include/` contains project headers. Audio and networking code use matching `audio/` and `net/` subdirectories under `src/` and `include/`.
 - `third_party/` contains the Opus and PortAudio headers and static libraries used by CMake.
-- `docs/` contains the roadmap image and other documentation assets.
+- `docs/` contains artwork and other documentation assets.
 
 The `build/` directory and the dependency source trees under `external_files/` are local to each checkout.
 
 ## Roadmap
 
-<img src="docs/stack-roadmap.png" width="680" alt="Stack roadmap. Local stereo audio, UDP rooms and live LAN voice are complete. Three-person calls come next, followed by one-step hosting, LAN discovery and the Windows LAN alpha. The desktop app will cover hosting, discovery, optional room passwords, display names, call controls and audio settings. Spatial rooms, audio tools and browser calls follow.">
+```mermaid
+flowchart TB
+    subgraph lan ["Windows LAN alpha"]
+        direction LR
+        prototype("<b>Done · LAN voice</b><br/>Stereo audio and UDP")
+        groupCall("<b>Next · Three-person calls</b><br/>Mix overlapping voices")
+        rooms("<b>Host and join</b><br/>Find rooms on the LAN")
+        release("<b>Test the alpha</b><br/>Play a café match")
+        prototype --> groupCall --> rooms --> release
+    end
+
+    subgraph expansion ["After the alpha"]
+        direction LR
+        desktop("<b>Desktop app</b><br/>Lobby and call controls")
+        spatial("<b>Spatial rooms</b><br/>Seat-based audio")
+        tools("<b>Audio tools</b><br/>EQ and soundcheck")
+        browser("<b>Browser calls</b><br/>WebRTC guest invites")
+        desktop --> spatial --> tools --> browser
+    end
+
+    lan --> expansion
+
+    classDef shipped fill:#123632,stroke:#66e2b4,color:#effff8,stroke-width:2px
+    classDef nextUp fill:#3c2b14,stroke:#ffbf69,color:#fff4df,stroke-width:2px
+    classDef later fill:#182942,stroke:#8baef5,color:#f0f5ff
+    class prototype shipped
+    class groupCall nextUp
+    class rooms,release,desktop,spatial,tools,browser later
+    style lan fill:#10192a,stroke:#526685,color:#e2eafe
+    style expansion fill:#10192a,stroke:#526685,color:#e2eafe
+    linkStyle default stroke:#7c93ad,stroke-width:2px
+```
 
 ### First release · Windows LAN alpha
 
