@@ -10,22 +10,58 @@ I started Stack to make it easier for us to get into a group call. It's also how
 
 Stack is an account-free voice chat app for friends playing on the same local network. The Windows prototype supports live voice over LAN. One friend starts a room, and the others join using the host’s LAN address and a display name. The host can also join from a second terminal.
 
-### How a LAN call will work
+### How a LAN call works
 
-PortAudio captures stereo microphone samples and reads from a playback queue in the same audio callback. A separate send thread takes 20 ms blocks from the capture queue, encodes them with Opus, and sends the packets over UDP. The host attaches the speaker’s participant ID, preserves the packet’s sequence number, and relays it to everyone else in the room.
+The prototype already relays live voice over LAN. This flow follows one speaker’s audio from P1’s microphone to P2’s headphones. The same path runs in the opposite direction when P2 talks.
 
-For group playback, each listener will keep a separate Opus decoder and jitter buffer for each remote speaker. The jitter buffer gives late packets a short window to arrive before playback. If a packet misses its deadline, the decoder can fill in the gap for that speaker. The client will mix the decoded voices into one stream for the listener’s headphones.
+```mermaid
+flowchart TD
+    subgraph sender ["P1 · Sending client"]
+        mic["Microphone"] --> capture["PortAudio callback<br/>Queue stereo PCM"]
+        capture --> encode["Voice send thread<br/>Encode one 20 ms block with Opus"]
+    end
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/stack-lan-group-call-dark.png">
-  <img src="docs/stack-lan-group-call.png" alt="Planned LAN group call. P1 and P2 send voice through the host, and P3 decodes and mixes the two streams.">
-</picture>
+    encode -->|UDP voice packet| relay["Room host<br/>Stamp speaker ID and relay to the other clients"]
 
-![Planned group voice flow. P2 captures stereo audio with PortAudio, encodes it with Opus, and sends it over UDP. The host forwards the packet to P1 and P3, who buffer, decode, mix, and play the audio.](docs/stack-voice-flow.png)
+    subgraph listener ["P2 · Listening client"]
+        decode["Receive thread<br/>Decode Opus to stereo PCM"] --> queue["Playback queue<br/>Wait for two blocks at startup or after a gap"]
+        queue --> playback["PortAudio callback<br/>Read PCM for output"]
+        playback --> headphones["Headphones"]
+    end
 
-### Current status
+    relay -->|UDP voice packet| decode
 
-The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. Each client currently uses one Opus decoder and queues two packets before starting or resuming playback. The next milestone is to mix separate streams so a listener can hear two people speaking at once.
+    classDef audio fill:#102e2b,stroke:#5bcea3,color:#f0fff8
+    classDef network fill:#202e4d,stroke:#84a8f0,color:#f4f7ff
+    class mic,capture,encode,decode,queue,playback,headphones audio
+    class relay network
+```
+
+The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. When forwarding audio, it preserves the sender’s sequence number and skips the sender.
+
+#### Next milestone · Three people talking
+
+The prototype currently uses one Opus decoder per client. For overlapping speech, each listener will keep a jitter buffer and decoder for each remote speaker. The jitter buffer gives reordered packets time to arrive. If a packet misses its playback deadline, Opus can fill that speaker’s gap while the other voices keep playing.
+
+```mermaid
+flowchart TD
+    p1["P1 sends Opus voice"] --> relay["Room host relays both streams"]
+    p2["P2 sends Opus voice"] --> relay
+
+    subgraph listener ["P3 · Listening client"]
+        s1["P1 jitter buffer and Opus decoder"] --> mix["Mix PCM on P3's playback schedule"]
+        s2["P2 jitter buffer and Opus decoder"] --> mix
+        mix --> output["One 20 ms stereo block<br/>Playback queue → PortAudio → headphones"]
+    end
+
+    relay -->|P1 speaker ID| s1
+    relay -->|P2 speaker ID| s2
+
+    classDef audio fill:#102e2b,stroke:#5bcea3,color:#f0fff8
+    classDef network fill:#202e4d,stroke:#84a8f0,color:#f4f7ff
+    class p1,p2,s1,s2,mix,output audio
+    class relay network
+```
 
 ### Try the Windows prototype
 
@@ -66,7 +102,7 @@ The tests cover packet parsing, audio queue behavior, an Opus round trip with a 
 - `src/` contains the application entry point and implementation files.
 - `include/` contains project headers. Audio and networking code use matching `audio/` and `net/` subdirectories under `src/` and `include/`.
 - `third_party/` contains the Opus and PortAudio headers and static libraries used by CMake.
-- `docs/` contains the group-call diagram and other documentation assets.
+- `docs/` contains the roadmap image and other documentation assets.
 
 The `build/` directory and the dependency source trees under `external_files/` are local to each checkout.
 
