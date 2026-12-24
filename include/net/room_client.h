@@ -33,11 +33,14 @@
 #include <iostream>
 #include <string_view>
 #include <chrono>
+#include <map>
 #include <syncstream>
+#include <deque>
 
 #include "audio/audio_queue.h"
 #include "audio/audio_codec.h"
 #include "audio/audio_device.h"
+#include "audio/audio_mixer.h"
 
 class RoomClient {
 public:
@@ -55,6 +58,11 @@ public:
     int sendBuffer(std::span<const std::uint8_t> bytes) const;
 
 private:
+    struct SpeakerState {
+        AudioCodec decoder_;
+        std::deque<PcmBlock> pending;
+    };
+
     sockaddr_in serverAddress = {};
     SOCKET UDPSocket = INVALID_SOCKET;
 
@@ -62,16 +70,17 @@ private:
 
     [[nodiscard]] int handleMessagePacket(const std::uint8_t* data, std::size_t size);
     [[nodiscard]] int sendMessagePacket(const std::uint8_t* data, std::size_t size);
-    [[nodiscard]] int handleVoicePacket(std::span<const std::uint8_t> bytes) const;
+    [[nodiscard]] int handleVoicePacket(std::span<const std::uint8_t> bytes);
 
-    [[nodiscard]] int voiceSendLoop(const std::stop_token& stopToken);
+    [[nodiscard]] int voiceSendLoop(const std::stop_token& stopToken) const;
     [[nodiscard]] int sendVoicePacket(std::span<const uint8_t> opusBytes, std::uint16_t sequence) const;
     std::jthread voiceSendThread_;
 
     AudioQueue& captureQueue_;
     AudioQueue& playbackQueue_;
     AudioCodec encoder_;
-    AudioCodec decoder_;
+    std::map<std::uint16_t, SpeakerState> speakers_;
+    void mixNextBlock();
 
     [[nodiscard]] int clientLoop(const std::stop_token &stopToken, std::string_view name);
     std::jthread clientThread_;

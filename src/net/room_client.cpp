@@ -4,6 +4,8 @@
 
 #include "net/room_client.h"
 
+#include <ranges>
+
 namespace {
 constexpr auto heartbeatInterval = std::chrono::seconds(2);
 }
@@ -49,12 +51,6 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
         return STACK_UDP_SOCKET_ERROR;
     }
 
-    if (const int error = decoder_.createDecoder(AudioDevice::sampleRate, AudioDevice::channels);
-        error != OPUS_OK) {
-        std::cerr << "Opus decoder initialization failed: " << opus_strerror(error) << '\n';
-        disconnect();
-        return STACK_UDP_CODEC_ERROR;
-    }
     if (const int error = encoder_.createEncoder(AudioDevice::sampleRate, AudioDevice::channels);
         error != OPUS_OK) {
         std::cerr << "Opus encoder initialization failed: " << opus_strerror(error) << '\n';
@@ -127,7 +123,7 @@ int RoomClient::sendBuffer(const std::span<const std::uint8_t> bytes) const {
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
-int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) const {
+int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
         bytes.size() > STACK_UDP_MAX_BUFFER_SIZE)
@@ -142,20 +138,33 @@ int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) con
 
     constexpr int framesPerPacket = AudioCodec::framesPerPacket;
     constexpr auto channels = AudioDevice::channels;
-    std::array<float, framesPerPacket * channels> pcm{};
+    PcmBlock pcm{};
 
-    const int frames = decoder_.decode(
+    auto [it, inserted] = speakers_.try_emplace(voice->speakerId);
+
+    if (inserted) {
+        if (const int err = it->second.decoder_.createDecoder(AudioDevice::sampleRate, AudioDevice::channels); err != OPUS_OK) {
+            speakers_.erase(it);
+            return STACK_UDP_CODEC_ERROR;
+        }
+    }
+
+    const int frames = it->second.decoder_.decode(
         voice->opus.data(), static_cast<int>(voice->opus.size()),
         pcm.data(), framesPerPacket
     );
     if (frames == framesPerPacket) {
-        playbackQueue_.tryPush(pcm);
+        auto& pending = it->second.pending;
+        if (pending.size() >= 3) {
+            pending.pop_front();
+        }
+        pending.push_back(pcm);
     }
 
     return STACK_UDP_SUCCESS;
 }
 
-int RoomClient::voiceSendLoop(const std::stop_token& stopToken) {
+int RoomClient::voiceSendLoop(const std::stop_token& stopToken) const {
     constexpr int framesPerPacket = AudioCodec::framesPerPacket;
     std::array<float, framesPerPacket * AudioDevice::channels> pcm{};
     std::array<uint8_t, stack::net::maxVoicePayloadSize> opus{};
@@ -197,10 +206,47 @@ int RoomClient::sendVoicePacket(const std::span<const uint8_t> opusBytes, const 
     return sendBuffer(packet);
 }
 
+void RoomClient::mixNextBlock() {
+    std::vector<SpeakerBlock> inputs;
+    inputs.reserve(speakers_.size());
+
+    for (auto &[decoder_, pending]: speakers_ | std::views::values) {
+        if (!pending.empty()) {
+            inputs.push_back({.pcm = pending.front()});
+        }
+    }
+
+    if (inputs.empty()) {
+        return;
+    }
+
+    const auto mixed = mixVoiceBlocks(inputs);
+    playbackQueue_.tryPush(mixed);
+
+    for (auto &[decoder_, pending]: speakers_ | std::views::values) {
+        if (!pending.empty()) {
+            pending.pop_front();
+        }
+    }
+}
+
 int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view name) {
     std::optional<std::chrono::steady_clock::time_point> nextHeartbeat;
+    using clock = std::chrono::steady_clock;
+    constexpr auto interval = std::chrono::milliseconds(20);
+    auto nextMix = clock::now() + interval;
     while (!stopToken.stop_requested()) {
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = clock::now();
+
+        if (now >= nextMix) {
+            mixNextBlock();
+            nextMix += interval;
+
+            if (nextMix < now) {
+                nextMix = now + interval;
+            }
+        }
+
         if (nextHeartbeat && now >= *nextHeartbeat) {
             if (const int err = sendBuffer(stack::net::makeHeartbeat()); err != STACK_UDP_SUCCESS) {
                 return err;
@@ -212,7 +258,13 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(UDPSocket, &readable);
-        timeval timeout{.tv_sec = 0, .tv_usec = 200'000};
+        const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
+            nextMix - clock::now()
+            );
+        timeval timeout{
+            .tv_sec = 0,
+            .tv_usec = static_cast<long>(std::max<std::int64_t>(0, remaining.count()))
+        };
 
         const int ready = select(0, &readable, nullptr, nullptr, &timeout);
         if (ready == 0) {
