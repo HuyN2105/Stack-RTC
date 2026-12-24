@@ -22,7 +22,3 @@
 # Local project planning and handoff notes
 /FUTURE_PLANS.md
 /AGENTS.md
-
-# Local example files for development and testing
-/src/udp_room_example.cpp
-/src/udp_room_example.exe

@@ -8,7 +8,7 @@ I started Stack to make it easier for us to get into a group call. It's also how
 
 ## Project description
 
-Stack is an account-free voice chat app for friends playing on the same local network. The Windows prototype supports live voice over LAN. One friend starts a room, and the others join using the host’s LAN address and a display name. The host can also join from a second terminal.
+Stack is an account-free voice chat app for friends playing on the same local network. The Windows prototype supports group calls with overlapping voices. One friend starts a room, and the others join using the host’s LAN address and a display name. The host can also join from a second terminal.
 
 ### How a LAN call works
 
@@ -18,7 +18,7 @@ The prototype already relays live voice over LAN. This flow follows one speaker�
 flowchart LR
     send("<b>P1 · Capture</b><br/>PortAudio → PCM queue<br/>Encode 20 ms with Opus")
     relay("<b>Room host · Relay</b><br/>Attach the speaker ID<br/>Forward to other clients")
-    play("<b>P2 · Playback</b><br/>Decode Opus to stereo PCM<br/>Queue PCM for PortAudio")
+    play("<b>P2 · Playback</b><br/>Decode P1’s Opus stream<br/>Mix voices → PortAudio")
 
     send -->|UDP| relay -->|UDP| play
 
@@ -29,11 +29,11 @@ flowchart LR
     linkStyle default stroke:#7c93ad,stroke-width:2px
 ```
 
-The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. When forwarding audio, it preserves the sender’s sequence number and skips the sender. Playback waits for two decoded blocks at startup or after the queue runs dry.
+The host confirms each join before the client sends voice. It tracks clients through heartbeats and reuses participant IDs when someone leaves or times out. When forwarding audio, it preserves the sender’s sequence number and skips the sender. Playback waits for two mixed blocks (40 ms) at startup or after the queue runs dry.
 
-#### Next milestone · Three people talking
+#### How overlapping voices reach one listener
 
-The prototype currently uses one Opus decoder per client. For overlapping speech, each listener will keep a jitter buffer and decoder for each remote speaker. The jitter buffer gives reordered packets time to arrive. If a packet misses its playback deadline, Opus can fill that speaker’s gap while the other voices keep playing.
+When P1 and P2 talk together, P3 decodes each stream separately and queues up to three blocks per speaker. Every 20 ms, P3 takes one block from each speaker who has audio ready and sums the samples into one stereo block. If P2’s queue is empty, P1 can keep playing.
 
 ```mermaid
 flowchart LR
@@ -41,8 +41,8 @@ flowchart LR
     p2(["P2 speaks"]) --> relay
 
     subgraph listener ["P3 · Listening client"]
-        s1("<b>P1 stream</b><br/>Buffer → Opus decode") --> mix
-        s2("<b>P2 stream</b><br/>Buffer → Opus decode") --> mix
+        s1("<b>P1 stream</b><br/>Opus decode → PCM queue") --> mix
+        s2("<b>P2 stream</b><br/>Opus decode → PCM queue") --> mix
         mix("<b>Mix and play</b><br/>Sum the decoded PCM<br/>One 20 ms stereo block")
     end
 
@@ -60,6 +60,8 @@ flowchart LR
     style listener fill:#10192a,stroke:#526685,color:#e2eafe
     linkStyle default stroke:#7c93ad,stroke-width:2px
 ```
+
+At 48 kHz, each block holds 960 stereo frames. If the mix peaks above 0.95, Stack scales the whole block down to preserve the balance between channels. The client currently decodes packets in arrival order. The next step is to handle late, missing and reordered packets separately for each speaker.
 
 ### Try the Windows prototype
 
@@ -81,9 +83,14 @@ From the repository root, start the room in one terminal and join it from anothe
 
 # Client terminal on another PC, using the host's LAN IPv4 address
 .\build\Stack_RTC.exe join 192.168.1.50 "P2"
+
+# Optional third player on another PC
+.\build\Stack_RTC.exe join 192.168.1.50 "P3"
 ```
 
-Replace `192.168.1.50` with the host’s address. Wait for the join confirmation, then press Enter when you want to leave. To test the microphone and codec locally, run `.\build\Stack_RTC.exe audio`.
+Replace `192.168.1.50` with the host’s address. Wait for the join confirmation, then press Enter when you want to leave. The local `audio` test uses fixed device indices. Check the input and output indices in [main.cpp](src/main.cpp) before running `.\build\Stack_RTC.exe audio`.
+
+**Testing on one PC?** Two clients sharing the same mic and headphones can play two slightly delayed copies of your voice. This can sound metallic because the copies reinforce some frequencies and cancel others. For a listening test, keep only one client’s output audible if Windows lets you mute the other separately. For a three-person test without shared devices, use the command below.
 
 ## Tests
 
@@ -93,7 +100,15 @@ Run the tests from the repository root after configuring and building.
 ctest --test-dir build --output-on-failure
 ```
 
-The tests cover packet parsing, audio queue behavior, an Opus round trip with a synthetic tone and UDP voice relay on localhost. They run without an audio device or a second PC.
+The six tests cover packet parsing, audio queues, the mixer, an Opus round trip, the UDP relay and a three-client call. They run without an audio device or a second PC.
+
+To run just the [group call test](tests/group_call_tests.cpp), use PowerShell from the repository root.
+
+```powershell
+ctest --test-dir build -R stack_group_call_tests -V
+```
+
+The test starts a relay and three clients on localhost. Each client sends a different tone through its capture queue. The test checks for both remote tones in the same playback block, checks for self-echo and verifies that P1 and P3 still receive each other after P2 leaves. It measures the PCM in the playback queues before the audio devices.
 
 ## Repository layout
 
@@ -111,10 +126,11 @@ flowchart TB
     subgraph lan ["Windows LAN alpha"]
         direction LR
         prototype("<b>Done · LAN voice</b><br/>Stereo audio and UDP")
-        groupCall("<b>Next · Three-person calls</b><br/>Mix overlapping voices")
+        groupCall("<b>Done · Three-person calls</b><br/>Mix overlapping voices")
+        jitter("<b>Next · Jitter buffers</b><br/>Handle late and lost packets")
         rooms("<b>Host and join</b><br/>Find rooms on the LAN")
         release("<b>Test the alpha</b><br/>Play a café match")
-        prototype --> groupCall --> rooms --> release
+        prototype --> groupCall --> jitter --> rooms --> release
     end
 
     subgraph expansion ["After the alpha"]
@@ -131,8 +147,8 @@ flowchart TB
     classDef shipped fill:#123632,stroke:#66e2b4,color:#effff8,stroke-width:2px
     classDef nextUp fill:#3c2b14,stroke:#ffbf69,color:#fff4df,stroke-width:2px
     classDef later fill:#182942,stroke:#8baef5,color:#f0f5ff
-    class prototype shipped
-    class groupCall nextUp
+    class prototype,groupCall shipped
+    class jitter nextUp
     class rooms,release,desktop,spatial,tools,browser later
     style lan fill:#10192a,stroke:#526685,color:#e2eafe
     style expansion fill:#10192a,stroke:#526685,color:#e2eafe
@@ -143,10 +159,12 @@ flowchart TB
 
 The goal is for three friends to start a call on the same network, with the host able to speak and listen. A console interface is enough for this release.
 
-1. **Three-person calls.** Give each remote speaker a decoder and a jitter buffer. Use sequence numbers to handle late or missing packets and mix the voices before playback. Have P1 and P2 speak at the same time while P3 listens.
-2. **Host and join.** Start the relay and join it as a local client from the same command. Test graceful leave, forced close, and rejoining while other participants keep talking.
-3. **LAN discovery.** List named rooms on the network and keep manual IP and port entry available. Add headset selection, mute, and push-to-talk.
-4. **Windows LAN alpha.** Test the packaged app on a PC without the development toolchain. Play a match at a café and check joining, delay, dropouts, and recovery after someone closes the app.
+1. **LAN voice · Done.** Capture stereo audio, encode it with Opus and relay it over UDP between two clients.
+2. **Three-person calls · Done.** Give each remote speaker a decoder and mix overlapping voices before playback. The localhost test verifies that P3 receives P1 and P2 in the same block.
+3. **Smooth playback · Next.** Buffer encoded packets per speaker and use sequence numbers to restore their order before decoding. Test how Opus fills a missing block while the other voices keep playing. Measure the extra delay on a real LAN.
+4. **Host and join.** Start the relay and join it as a local client from the same command. Test graceful leave, forced close, and rejoining while other participants keep talking.
+5. **LAN discovery and audio controls.** List named rooms on the network and keep manual IP and port entry available. Add headset selection, separate microphone and playback mute, and push-to-talk.
+6. **Windows LAN alpha.** Test the packaged app on a PC without the development toolchain. Play a match at a café and check joining, delay, dropouts, and recovery after someone closes the app.
 
 ### Desktop app
 
