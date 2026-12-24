@@ -10,6 +10,7 @@ namespace {
     // Keep one packet of headroom for uneven arrivals during a call.
     constexpr auto voicePlaybackStartSamples = 2 * AudioCodec::framesPerPacket * channels;
 
+    // Monitor the microphone directly and fill missing input with silence.
     int loopbackCallBack(const void* input, void* output,
                         unsigned long frameCount, // framesPerBuffer
                         const PaStreamCallbackTimeInfo* timeInfo,
@@ -30,6 +31,7 @@ namespace {
         return paContinue;
     }
 
+    // Monitor live input while copying only the samples that fit in the recording.
     int recordCallBack(const void* input, void* output,
                        unsigned long frameCount, // framesPerBuffer
                        const PaStreamCallbackTimeInfo* timeInfo,
@@ -56,6 +58,7 @@ namespace {
         return paContinue;
     }
 
+    // Advance the playback cursor and pad the last partial callback with silence.
     int recordPlaybackCallBack(const void* input, void* output,
                        unsigned long frameCount, // framesPerBuffer
                        const PaStreamCallbackTimeInfo* timeInfo,
@@ -73,6 +76,7 @@ namespace {
         return paContinue;
     }
 
+    // Drain a playback-only queue for an output stream.
     int voicePlaybackCallback(
     const void*, void* output, unsigned long frameCount,
     const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
@@ -84,12 +88,14 @@ namespace {
     }
 }
 
+// Close the stream while PortAudio is still initialized.
 AudioDevice::~AudioDevice() {
     if (stream_){
         Pa_CloseStream(stream_);
     }
 }
 
+// Open both devices for a direct microphone monitoring test.
 PaError AudioDevice::openLoopback(const PaDeviceIndex inputDevice, const PaDeviceIndex outputDevice) {
     if (Pa_GetDeviceInfo(inputDevice) == nullptr || Pa_GetDeviceInfo(outputDevice) == nullptr)
         return paInvalidDevice;
@@ -129,6 +135,7 @@ PaError AudioDevice::stop() const {
     return stream_ ? Pa_StopStream(stream_) : paBadStreamPtr;
 }
 
+// Attach caller-owned recording storage and reset its cursors before capture.
 PaError AudioDevice::openRecord(const PaDeviceIndex inputDevice, const PaDeviceIndex outputDevice, RecordBuffer *buffer) {
     if (!buffer || !buffer->recordBuffer || buffer->capacity == 0 || buffer->capacity % channels != 0)
         return paBadBufferPtr;
@@ -181,6 +188,7 @@ PaError AudioDevice::stopRecord() const {
     return stop();
 }
 
+// Replace the recording stream with an output stream for the saved samples.
 PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *buffer) {
     if (!buffer || !buffer->recordBuffer || buffer->bufferSize > buffer->capacity || buffer->bufferSize % channels != 0)
         return paBadBufferPtr;
@@ -216,6 +224,7 @@ PaError AudioDevice::playRecord(const PaDeviceIndex outputDevice, RecordBuffer *
                 buffer);
 }
 
+// Use one full-duplex stream to capture the local mic and play remote voices.
 PaError AudioDevice::openVoiceStream(const PaDeviceIndex inputDevice, const PaDeviceIndex outputDevice, AudioQueue& captureQueue, AudioQueue& playbackQueue) {
     const auto* outputDeviceInfo = Pa_GetDeviceInfo(outputDevice);
     const auto* inputDeviceInfo = Pa_GetDeviceInfo(inputDevice);
@@ -247,6 +256,7 @@ PaError AudioDevice::openVoiceStream(const PaDeviceIndex inputDevice, const PaDe
         .hostApiSpecificStreamInfo = nullptr,
     };
 
+    // Store callback state on the device so it survives this function call.
     voiceStreamData_ = {&captureQueue, &playbackQueue};
 
     return Pa_OpenStream(
@@ -261,6 +271,7 @@ PaError AudioDevice::openVoiceStream(const PaDeviceIndex inputDevice, const PaDe
         );
 }
 
+// Move PCM only. The client workers handle Opus, UDP and mixing outside this callback.
 int AudioDevice::voiceStreamCallback(
     const void* input, void* output, unsigned long frameCount,
     const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void* userData)
@@ -275,16 +286,19 @@ int AudioDevice::voiceStreamCallback(
     }
 
     const auto outputSamples = std::span{static_cast<float*>(output), sampleCount};
+    // Prime with 40 ms of audio at startup and after a short read to absorb uneven arrivals.
     if (!playbackBuffered && playback->availableSamples() < voicePlaybackStartSamples) {
         std::ranges::fill(outputSamples, 0.0f);
         return paContinue;
     }
 
+    // A short read fills the rest with silence and triggers buffering on the next callback.
     playbackBuffered = playback->popInto(outputSamples) == sampleCount;
 
     return paContinue;
 }
 
+// Average each stereo pair and write the same value to both interleaved channels.
 PaError AudioDevice::stereoToMono(const RecordBuffer *stereoBuffer, RecordBuffer *monoBuffer) {
     const auto* stereoData = static_cast<float *>(stereoBuffer->recordBuffer);
     auto* monoData = static_cast<float *>(monoBuffer->recordBuffer);

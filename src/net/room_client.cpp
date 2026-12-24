@@ -14,6 +14,7 @@ RoomClient::~RoomClient() {
     disconnect();
 }
 
+// Open one UDP socket for outgoing voice and replies from the relay.
 int RoomClient::init() {
     if (UDPSocket != INVALID_SOCKET) {
         return STACK_UDP_SOCKET_ERROR;
@@ -33,6 +34,7 @@ int RoomClient::init() {
     return STACK_UDP_SUCCESS;
 }
 
+// Send JOIN now. The receive thread confirms membership when JOIN_ACK arrives.
 int RoomClient::connectToHost(const std::string &hostAddress, int port, std::string_view name) {
     if (UDPSocket == INVALID_SOCKET || clientThread_.joinable()) {
         return STACK_UDP_SOCKET_ERROR;
@@ -58,6 +60,7 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
         return STACK_UDP_CODEC_ERROR;
     }
 
+    // UDP connect sets the destination for send and filters incoming datagrams by peer.
     if (connect(UDPSocket, reinterpret_cast<const sockaddr*>(&serverAddress),
         sizeof(serverAddress)) == SOCKET_ERROR ||
         sendBuffer(joinPacket) != STACK_UDP_SUCCESS)
@@ -74,6 +77,7 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
         }
     });
 
+    // Keep a copy of the display name because the caller's string_view can expire.
     clientThread_ = std::jthread([this, displayName = std::string(name)](const std::stop_token& stopToken) {
         if (const int err = clientLoop(stopToken, displayName); err != STACK_UDP_SUCCESS) {
             std::cerr << "Error in receive loop: " << err << std::endl;
@@ -83,6 +87,7 @@ int RoomClient::connectToHost(const std::string &hostAddress, int port, std::str
     return STACK_UDP_SUCCESS;
 }
 
+// Stop both socket users before sending LEAVE and closing Winsock.
 int RoomClient::disconnect() {
     if (UDPSocket == INVALID_SOCKET) {
         return STACK_UDP_SUCCESS;
@@ -109,6 +114,7 @@ int RoomClient::disconnect() {
     return STACK_UDP_SUCCESS;
 }
 
+// Send one complete protocol packet per datagram.
 int RoomClient::sendBuffer(const std::span<const std::uint8_t> bytes) const {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
@@ -123,6 +129,7 @@ int RoomClient::sendBuffer(const std::span<const std::uint8_t> bytes) const {
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
+// Decode while the packet still points into the receive buffer.
 int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
@@ -140,6 +147,7 @@ int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) {
     constexpr auto channels = AudioDevice::channels;
     PcmBlock pcm{};
 
+    // Each speaker needs independent Opus history. Construct the codec in its map entry.
     auto [it, inserted] = speakers_.try_emplace(voice->speakerId);
 
     if (inserted) {
@@ -155,6 +163,7 @@ int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) {
     );
     if (frames == framesPerPacket) {
         auto& pending = it->second.pending;
+        // Limit each speaker to 60 ms of queued PCM by dropping the oldest block first.
         if (pending.size() >= 3) {
             pending.pop_front();
         }
@@ -164,6 +173,7 @@ int RoomClient::handleVoicePacket(const std::span<const std::uint8_t> bytes) {
     return STACK_UDP_SUCCESS;
 }
 
+// Wait for the room ACK and a full 20 ms of stereo input before encoding.
 int RoomClient::voiceSendLoop(const std::stop_token& stopToken) const {
     constexpr int framesPerPacket = AudioCodec::framesPerPacket;
     std::array<float, framesPerPacket * AudioDevice::channels> pcm{};
@@ -186,6 +196,7 @@ int RoomClient::voiceSendLoop(const std::stop_token& stopToken) const {
             return STACK_UDP_CODEC_ERROR;
         }
 
+        // Opus returns a variable byte count even with a fixed PCM duration.
         const auto payload = std::span<uint8_t>(opus.data(), static_cast<size_t>(bytes));
         if (const int err = sendVoicePacket(payload, sequence);
             err != STACK_UDP_SUCCESS) {
@@ -198,6 +209,7 @@ int RoomClient::voiceSendLoop(const std::stop_token& stopToken) const {
     return STACK_UDP_SUCCESS;
 }
 
+// ID zero is a placeholder for the ID assigned by the relay.
 int RoomClient::sendVoicePacket(const std::span<const uint8_t> opusBytes, const std::uint16_t sequence) const {
     const auto packet = stack::net::makeVoicePacket(0, sequence, opusBytes);
     if (!packet.data()) {
@@ -206,12 +218,14 @@ int RoomClient::sendVoicePacket(const std::span<const uint8_t> opusBytes, const 
     return sendBuffer(packet);
 }
 
+// Take one block per ready speaker so overlapping voices share one playback interval.
 void RoomClient::mixNextBlock() {
     std::vector<SpeakerBlock> inputs;
     inputs.reserve(speakers_.size());
 
     for (auto &[decoder_, pending]: speakers_ | std::views::values) {
         if (!pending.empty()) {
+            // The mixer borrows this front block. Keep it alive until mixing finishes.
             inputs.push_back({.pcm = pending.front()});
         }
     }
@@ -221,6 +235,7 @@ void RoomClient::mixNextBlock() {
     }
 
     const auto mixed = mixVoiceBlocks(inputs);
+    // A full playback queue drops this interval. Advance the speakers to bound delay.
     playbackQueue_.tryPush(mixed);
 
     for (auto &[decoder_, pending]: speakers_ | std::views::values) {
@@ -230,6 +245,7 @@ void RoomClient::mixNextBlock() {
     }
 }
 
+// This thread owns all speaker state and schedules mixing alongside UDP reception.
 int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view name) {
     std::optional<std::chrono::steady_clock::time_point> nextHeartbeat;
     using clock = std::chrono::steady_clock;
@@ -238,10 +254,12 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
     while (!stopToken.stop_requested()) {
         const auto now = clock::now();
 
+        // Check the clock even during continuous traffic, when select may never time out.
         if (now >= nextMix) {
             mixNextBlock();
             nextMix += interval;
 
+            // Skip missed deadlines to avoid a burst of catch-up mixes.
             if (nextMix < now) {
                 nextMix = now + interval;
             }
@@ -258,6 +276,7 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(UDPSocket, &readable);
+        // Winsock expects microseconds. Poll immediately if processing used the remaining time.
         const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(
             nextMix - clock::now()
             );
@@ -293,6 +312,7 @@ int RoomClient::clientLoop(const std::stop_token& stopToken, std::string_view na
 
         int err = STACK_UDP_SUCCESS;
 
+        // The first ACK enables the sender and starts heartbeats, even during silence.
         if (const auto id = stack::net::parseJoinAck(packet); id && !nextHeartbeat) {
             std::osyncstream(std::cout) << "Joined as " << name << " (P" << *id << ')' << std::endl;
             nextHeartbeat = std::chrono::steady_clock::now() + heartbeatInterval;

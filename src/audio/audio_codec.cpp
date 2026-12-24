@@ -9,6 +9,7 @@ namespace {
 
 }
 
+// Release each Opus handle this instance successfully created.
 AudioCodec::~AudioCodec() {
     if (encoder_) {
         opus_encoder_destroy(encoder_);
@@ -21,6 +22,7 @@ AudioCodec::~AudioCodec() {
     }
 }
 
+// Keep encoder history across consecutive microphone blocks.
 int AudioCodec::createEncoder(const int sampleRate, const int channels, const int application) {
     if (encoder_) {
         return OPUS_OK;
@@ -31,6 +33,7 @@ int AudioCodec::createEncoder(const int sampleRate, const int channels, const in
     return error;
 }
 
+// Create one stateful decoder for a single speaker's stream.
 int AudioCodec::createDecoder(const int sampleRate, const int channels) {
     if (decoder_) {
         return OPUS_OK;
@@ -41,6 +44,7 @@ int AudioCodec::createDecoder(const int sampleRate, const int channels) {
     return error;
 }
 
+// Pass frames per channel to Opus and return encoded bytes or a negative error.
 int AudioCodec::encode(const float *input, int framesPerBuffer, unsigned char *output, int maxOutputBytes) const {
     if (!encoder_) {
         return OPUS_INVALID_STATE;
@@ -49,6 +53,7 @@ int AudioCodec::encode(const float *input, int framesPerBuffer, unsigned char *o
     return opus_encode_float(encoder_, input, framesPerBuffer, output, maxOutputBytes);
 }
 
+// Return decoded frames per channel. Multiply by channels to count floats.
 int AudioCodec::decode(const unsigned char *input, int inputBytes, float *output, int frameSize) const {
     if (!decoder_) {
         return OPUS_INVALID_STATE;
@@ -57,12 +62,10 @@ int AudioCodec::decode(const unsigned char *input, int inputBytes, float *output
     return opus_decode_float(decoder_, input, inputBytes, output, frameSize, 0);
 }
 
+// Legacy experiment that returns only the first copied sample. Live audio uses fixed blocks.
 float AudioCodec::bufferTrim(const float* bigBuffer, int framesPerBuffer, size_t bufferSize, int channels, long trimStart, int trimLengthMs) {
 
-    // 1000 / SAMPLE_RATE = milliseconds per sample
-    // milliseconds per sample * framesPerBuffer = milliseconds per small buffer
-    // trimLengthMs / milliseconds per small buffer = number of small buffers to trim
-
+    // Convert duration to frames first, then count the interleaved samples to allocate.
     const auto trimFrames = (trimLengthMs * SAMPLE_RATE) / 1000;
     const auto trimSamples = trimFrames * channels;
 

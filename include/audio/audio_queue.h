@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <span>
 
+// Each ring has one producer and one consumer. All counts are interleaved float samples.
 class AudioQueue {
 public:
     bool tryPush(std::span<const float> input);

@@ -55,6 +55,7 @@ namespace logger {
         std::ostringstream oss;
         (oss << ... << std::forward<Args>(args));
 
+        // Serialize the timestamp, color and message so worker threads cannot interleave log lines.
         std::lock_guard<std::mutex> lock(logMutex);
 
         std::cout << "[" << timestamp() << "] ";

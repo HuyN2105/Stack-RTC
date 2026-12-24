@@ -13,6 +13,7 @@ RoomHost::~RoomHost() {
     stop();
 }
 
+// Bind to all local IPv4 interfaces so friends can reach the relay over LAN.
 int RoomHost::init(const int port) {
     WSADATA winsock{};
     const int startupError = WSAStartup(MAKEWORD(2, 2), &winsock);
@@ -38,6 +39,7 @@ int RoomHost::init(const int port) {
     return STACK_UDP_SUCCESS;
 }
 
+// Run the room on a worker thread while the console waits for Enter.
 int RoomHost::start() {
     if (UDPSocket == INVALID_SOCKET) {
         return STACK_UDP_SOCKET_ERROR;
@@ -52,6 +54,7 @@ int RoomHost::start() {
     return STACK_UDP_SUCCESS;
 }
 
+// Use sendto because the relay shares one socket among all participants.
 int RoomHost::sendBuffer(const sockaddr_in& recipient, const std::span<const std::uint8_t> bytes) const {
     if (UDPSocket == INVALID_SOCKET ||
         bytes.empty() ||
@@ -71,6 +74,7 @@ int RoomHost::sendBuffer(const sockaddr_in& recipient, const std::span<const std
     return sent == size ? STACK_UDP_SUCCESS : STACK_UDP_SOCKET_ERROR;
 }
 
+// Join the worker before releasing its participant list and socket.
 int RoomHost::stop() {
     if (UDPSocket == INVALID_SOCKET) {
         return STACK_UDP_SUCCESS;
@@ -88,6 +92,7 @@ int RoomHost::stop() {
     return STACK_UDP_SUCCESS;
 }
 
+// Process one datagram per iteration and reclaim slots after abrupt disconnects.
 int RoomHost::serverLoop(const std::stop_token& stopToken) {
     std::array<uint8_t, STACK_UDP_MAX_BUFFER_SIZE> buffer{};
 
@@ -106,6 +111,7 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
         FD_ZERO(&readable);
         FD_SET(UDPSocket, &readable);
 
+        // Wake periodically to check timeouts and stop requests even in an idle room.
         timeval timeout{0, 200'000};
         const int ready = select(0, &readable, nullptr, nullptr, &timeout);
         if (ready == 0) {
@@ -118,6 +124,7 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
         sockaddr_in sender{};
         int senderSize = sizeof(sender);
 
+        // Keep the source address and port to identify the participant for this packet.
         const int bytes = recvfrom(UDPSocket,
             reinterpret_cast<char *>(buffer.data()),
             static_cast<int>(buffer.size()),
@@ -168,6 +175,7 @@ int RoomHost::serverLoop(const std::stop_token& stopToken) {
     return STACK_UDP_SUCCESS;
 }
 
+// Return the same ID for a repeated JOIN from an endpoint already in the room.
 int RoomHost::handleClientJoin(const sockaddr_in &sender, std::string_view name) {
     const auto now = std::chrono::steady_clock::now();
     const auto existing = findParticipant(sender);
@@ -177,6 +185,7 @@ int RoomHost::handleClientJoin(const sockaddr_in &sender, std::string_view name)
         return sendBuffer(sender, stack::net::makeJoinAck(id));
     }
 
+    // Reuse vacant slots first. Slot zero corresponds to participant ID one.
     const auto freeSlot = std::ranges::find_if(participants, [](const auto& peer) {
         return !peer;
     });
@@ -200,6 +209,7 @@ int RoomHost::handleClientJoin(const sockaddr_in &sender, std::string_view name)
     return STACK_UDP_SUCCESS;
 }
 
+// Look up the slot by endpoint because display names may be shared.
 std::vector<std::optional<Participant>>::iterator RoomHost::findParticipant(const sockaddr_in& sender) {
     return std::ranges::find_if(participants, [&](const auto& peer) {
         return peer && sameEndpoint(peer->endpoint, sender);
@@ -207,6 +217,7 @@ std::vector<std::optional<Participant>>::iterator RoomHost::findParticipant(cons
 }
 
 
+// Relay encoded audio directly. Each listener builds its own mix.
 int RoomHost::handleVoicePacket(const sockaddr_in& sender, std::span<const std::uint8_t> bytes) {
     const auto speaker = findParticipant(sender);
     if (speaker == participants.end() || !*speaker) {
@@ -218,12 +229,14 @@ int RoomHost::handleVoicePacket(const sockaddr_in& sender, std::span<const std::
         return STACK_UDP_VOICE_PACKET_ERROR;
     }
 
+    // Stamp the assigned speaker ID and preserve the original sequence and Opus payload.
     const auto completeVoicePacket = stack::net::makeVoicePacket(speaker - participants.begin() + 1, voicePacket->sequence, voicePacket->opus);
     if (!completeVoicePacket.data()) {
         return STACK_UDP_VOICE_PACKET_ERROR;
     }
 
     int result = STACK_UDP_SUCCESS;
+    // Skip empty slots and the speaker to avoid sending their voice back to them.
     for (const auto &participant : participants) {
         if (!participant || sameEndpoint(participant->endpoint, sender)) {
             continue;
@@ -238,6 +251,7 @@ int RoomHost::handleVoicePacket(const sockaddr_in& sender, std::span<const std::
     return result;
 }
 
+// Two clients on the same PC share an IP address and use different UDP ports.
 bool RoomHost::sameEndpoint(const sockaddr_in &a, const sockaddr_in &b) {
     return  a.sin_addr.s_addr == b.sin_addr.s_addr &&
             a.sin_port == b.sin_port;

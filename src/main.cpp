@@ -16,6 +16,7 @@
 #include "net/room_client.h"
 #include "net/room_host.h"
 
+// Record a local clip, pass complete blocks through Opus and play the decoded result.
 static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     if (Pa_GetDeviceInfo(input) == nullptr || Pa_GetDeviceInfo(output) == nullptr)
         return paInvalidDevice;
@@ -99,6 +100,7 @@ static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {
     return device.stop();
 }
 
+// List PortAudio devices and run the local test using the device indices below.
 static int runAudioTest() {
     // Initialization
     PaError err = Pa_Initialize();
@@ -135,6 +137,7 @@ static int runAudioTest() {
     return recordError == paNoError && err == paNoError ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Run the relay until Enter. A separate join client lets the host participate.
 static int runHostTest() {
     RoomHost host;
     if (const int err = host.init(); err != STACK_UDP_SUCCESS) {
@@ -152,6 +155,7 @@ static int runHostTest() {
     return host.stop() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Connect the default audio devices to a room through two shared PCM queues.
 static int runJoinTest(const std::string& address, std::string_view name) {
     if (!stack::net::isValidParticipantName(name)) {
         std::cerr << "Use a display name of 1 to " << stack::net::maxParticipantNameBytes
@@ -159,6 +163,7 @@ static int runJoinTest(const std::string& address, std::string_view name) {
         return EXIT_FAILURE;
     }
 
+    // Destruction runs in reverse order so the client and stream release the queues first.
     AudioQueue playbackQueue;
     AudioQueue captureQueue;
     AudioDevice audio;
@@ -188,6 +193,7 @@ static int runJoinTest(const std::string& address, std::string_view name) {
     return client.disconnect() == STACK_UDP_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+// Choose the local audio test, room relay or voice client from the command line.
 int main(int argc, char* argv[]) {
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "audio")) {
         return runAudioTest();
@@ -202,6 +208,7 @@ int main(int argc, char* argv[]) {
             return EXIT_FAILURE;
         }
 
+        // Keep PortAudio initialized until the local AudioDevice in runJoinTest has closed.
         const int joinResult = runJoinTest(argc >= 3 ? argv[2] : "127.0.0.1",
                                           argc == 4 ? argv[3] : "Guest");
 
