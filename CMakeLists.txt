@@ -39,6 +39,8 @@ add_executable(Stack_RTC
         include/net/room_host.h
         include/audio/audio_queue.h
         src/audio/audio_queue.cpp
+        include/audio/audio_mixer.h
+        src/audio/audio_mixer.cpp
 )
 
 enable_language(RC)

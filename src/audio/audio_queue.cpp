@@ -33,7 +33,7 @@ std::size_t AudioQueue::popInto(std::span<float> output) {
         output[i] = samples_[(read + i) % capacity];
     }
 
-    std::fill(output.begin() + count, output.end(), 0.0f);
+    std::fill(output.begin() + static_cast<long long>(count), output.end(), 0.0f);
     read_.store(read + count, std::memory_order_release);
     return count;
 }

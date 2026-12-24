@@ -7,6 +7,8 @@ endfunction()
 
 add_stack_test(stack_packet_tests packet_tests.cpp ../src/net/packet.cpp)
 add_stack_test(stack_audio_queue_tests audio_queue_tests.cpp ../src/audio/audio_queue.cpp)
+add_stack_test(stack_audio_mixer_tests audio_mixer_tests.cpp ../src/audio/audio_mixer.cpp)
+target_link_libraries(stack_audio_mixer_tests PRIVATE Opus::Opus PortAudio::PortAudio)
 add_stack_test(stack_audio_codec_tests audio_codec_tests.cpp ../src/audio/audio_codec.cpp)
 target_link_libraries(stack_audio_codec_tests PRIVATE Opus::Opus PortAudio::PortAudio)
 
