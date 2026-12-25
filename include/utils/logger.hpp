@@ -7,13 +7,13 @@
 #ifndef STACK_RTC_LOGGER_H
 #define STACK_RTC_LOGGER_H
 
-#include <iostream>
-#include <string>
-#include <sstream>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <iostream>
 #include <mutex>
+#include <sstream>
+#include <string>
 #include <utility>
 
 namespace logger {

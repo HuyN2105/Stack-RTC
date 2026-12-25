@@ -1,8 +1,9 @@
-#include "test_check.h"
-#include <audio/audio_codec.h>
 #include <array>
 #include <cmath>
 #include <numbers>
+
+#include "audio/audio_codec.h"
+#include "test_check.h"
 
 int main() {
     constexpr int sampleRate = 48000;

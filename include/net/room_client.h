@@ -24,23 +24,24 @@
 #define STACK_UDP_MAX_BUFFER_SIZE 2048
 #endif
 
-#include <net/packet.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <string>
-#include <vector>
-#include <thread>
-#include <iostream>
-#include <string_view>
-#include <chrono>
-#include <map>
-#include <syncstream>
-#include <deque>
 
-#include "audio/audio_queue.h"
+#include <chrono>
+#include <deque>
+#include <iostream>
+#include <map>
+#include <string>
+#include <string_view>
+#include <syncstream>
+#include <thread>
+#include <vector>
+
 #include "audio/audio_codec.h"
 #include "audio/audio_device.h"
 #include "audio/audio_mixer.h"
+#include "audio/audio_queue.h"
+#include "net/packet.h"
 
 class RoomClient {
 public:

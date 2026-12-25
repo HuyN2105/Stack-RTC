@@ -5,6 +5,7 @@
 #ifndef STACK_RTC_PACKET_H
 #define STACK_RTC_PACKET_H
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +13,6 @@
 #include <span>
 #include <string_view>
 #include <vector>
-#include <algorithm>
 
 namespace stack::net {
     inline constexpr std::size_t maxParticipantNameBytes = 32;

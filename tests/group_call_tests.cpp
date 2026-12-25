@@ -1,11 +1,11 @@
-#include "udp_test_support.h"
-#include <net/room_client.h>
-
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <numbers>
 #include <thread>
+
+#include "net/room_client.h"
+#include "udp_test_support.h"
 
 namespace {
 using namespace std::chrono_literals;

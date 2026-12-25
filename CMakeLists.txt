@@ -3,9 +3,7 @@ project(Stack_RTC)
 
 set(CMAKE_CXX_STANDARD 26)
 
-add_library(Opus::Opus STATIC IMPORTED GLOBAL
-        include/net/room_client.h
-        include/net/room_host.h)
+add_library(Opus::Opus STATIC IMPORTED GLOBAL)
 add_library(PortAudio::PortAudio STATIC IMPORTED GLOBAL)
 
 set_target_properties(Opus::Opus PROPERTIES

@@ -13,13 +13,14 @@
 #define FRAMES_PER_BUFFER 240 // @ 48kHz will be 5ms for each buffer | 200 buffer/sec
 #endif
 
-#include <cstddef>
-#include <portaudio/portaudio.h>
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
-#include "portaudio/portaudio.h"
-#include "utils/logger.hpp"
+
+#include <portaudio/portaudio.h>
+
 #include "audio/audio_queue.h"
+#include "utils/logger.hpp"
 
 class AudioDevice {
     public:

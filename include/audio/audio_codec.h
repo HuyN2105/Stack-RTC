@@ -9,10 +9,11 @@
 #define APPLICATION OPUS_APPLICATION_VOIP
 #endif
 
-#include <opus/opus.h>
 #include <algorithm>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
+
+#include <opus/opus.h>
 
 class AudioCodec {
 public:

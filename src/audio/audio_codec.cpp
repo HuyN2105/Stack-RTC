@@ -3,6 +3,7 @@
 //
 
 #include "audio/audio_codec.h"
+
 #include "audio/audio_device.h"
 
 namespace {

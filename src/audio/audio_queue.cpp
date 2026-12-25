@@ -1,7 +1,7 @@
 //
 // Created by HuyN on 12/20/2026.
 //
-#include <audio/audio_queue.h>
+#include "audio/audio_queue.h"
 
 // Publish the whole block at once. Reject it if the ring has too little free space.
 bool AudioQueue::tryPush(std::span<const float> input) {

@@ -3,7 +3,8 @@
 //
 
 #include "net/room_host.h"
-#include <net/packet.h>
+
+#include "net/packet.h"
 
 namespace {
 constexpr auto participantTimeout = std::chrono::seconds(10);

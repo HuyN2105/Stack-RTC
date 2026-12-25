@@ -1,0 +1,22 @@
+BasedOnStyle: LLVM
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+UseTab: Never
+ColumnLimit: 120
+BreakBeforeBraces: Attach
+PointerAlignment: Left
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<(winsock2|ws2tcpip|windows)\.h>'
+    Priority: 1
+    SortPriority: 1
+  - Regex: '^<[^/]+>$'
+    Priority: 2
+  - Regex: '^<(opus|portaudio)/'
+    Priority: 3
+  - Regex: '.*'
+    Priority: 4
+IncludeIsMainRegex: '$'
+AllowShortFunctionsOnASingleLine: Inline

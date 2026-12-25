@@ -1,7 +1,8 @@
-#include "test_check.h"
-#include <audio/audio_queue.h>
 #include <array>
 #include <numeric>
+
+#include "audio/audio_queue.h"
+#include "test_check.h"
 
 int main() {
     AudioQueue queue;

@@ -23,19 +23,20 @@
 #define STACK_UDP_MAX_BUFFER_SIZE 2048
 #endif
 
-#include <iostream>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <iostream>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
-#include <thread>
 #include <syncstream>
-#include <algorithm>
+#include <thread>
+#include <vector>
 
 struct Participant {
     std::string name;

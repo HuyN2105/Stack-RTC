@@ -8,13 +8,13 @@
 
 #include <opus/opus.h>
 #include <portaudio/portaudio.h>
-#include <utils/logger.hpp>
 
-#include "audio/audio_device.h"
 #include "audio/audio_codec.h"
+#include "audio/audio_device.h"
 #include "audio/audio_queue.h"
 #include "net/room_client.h"
 #include "net/room_host.h"
+#include "utils/logger.hpp"
 
 // Record a local clip, pass complete blocks through Opus and play the decoded result.
 static PaError runRecord(PaDeviceIndex input, PaDeviceIndex output) {

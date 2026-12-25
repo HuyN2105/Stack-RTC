@@ -1,12 +1,12 @@
 //
 // Created by HuyN on 12/24/2026.
 //
-#include "test_check.h"
-#include "audio/audio_mixer.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
+
+#include "audio/audio_mixer.h"
+#include "test_check.h"
 
 namespace {
 bool near(float actual, float expected) {
